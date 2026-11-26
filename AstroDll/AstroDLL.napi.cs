@@ -16,6 +16,9 @@ namespace RnoSoft.AstroDLL
         // All methods that can be called from node.js must be thread safe, unless otherwise specified. 
         //
         // All methods that can be called from node.js must be fast, no long running code.
+        //
+        // This code uses goto's of you don't like the goto, tough. Sometimes they make things easier, and
+        // more efficient.
 
         private readonly static UTF8Encoding _utf8Encoding = new(false, true);
         private readonly static byte[] _newLine = _utf8Encoding.GetBytes(Environment.NewLine);
@@ -23,6 +26,8 @@ namespace RnoSoft.AstroDLL
 
         private static State _state = State.NotInUse;
         private static Mode _mode = Mode.Unknown;
+        private static string _websiteDatabaseDirectory = "";
+        private static string _logDirectory = "";
         private static FileStream? _logFile = null;
 
 

@@ -23,7 +23,7 @@ namespace RnoSoft.AstroDLL
             {
                 lock (_lock)
                 {
-                    // This must be threadsafe, so it is done in a lock.
+                    // This must be thread safe, so it is done in a lock.
                     if (_state != State.Started)
                     {
                         ThrowErrorBackToNode(env, "AstroDll.End(...): expecting the current state to be 'Started'; actual state: '" + _state.ToString() + "'.");
@@ -47,19 +47,19 @@ namespace RnoSoft.AstroDLL
 
                 lock (_lock)
                 {
-                    // This must be threadsafe, so it is done in a lock.
+                    // This must be thread safe, so it is done in a lock.
                     _state = State.Ended;
                 }
                 return 0;
             }
             catch (Exception ex)
             {
+                ThrowErrorBackToNode(env, ex);
                 lock (_lock)
                 {
                     // This must be thread safe, so it is done in a lock.
                     _state = State.Failed;
                 }
-                ThrowErrorBackToNode(env, ex);
                 return 0;
             }
         }
