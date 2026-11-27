@@ -15,21 +15,7 @@ namespace RnoSoft.AstroDLL
         {
             try
             {
-                lock (_lock)
-                {
-                    // This must be thread safe, so it is done in a lock. 
-                    if (_state != State.NotInUse)
-                    {
-                        ThrowErrorBackToNode(env, $"AstroDll.Start(...): expecting the current state to be 'NotInUse'; current state = '{_state}'.");
-                        return 0;
-                    }
-                    _state = State.Starting;
-                }
-
-                // Only one thread is executing this code, so it does not need to be in a lock. Because of the
-                // state no other node method can execute, they will all fail. Exceptions in the methode code
-                // are unlikely, when we have a error with the napi parameters we throw a NApiParameterException
-                // error and then throw an error back to the caller in the catch block.
+                // Only one thread is executing this code, so it does not need to be thread safe.
 
                 int pi = -1;
                 napi_status status;
@@ -115,6 +101,12 @@ namespace RnoSoft.AstroDLL
                     goto NapiParameterError;
                 }
                 _websiteDatabaseDirectory = _utf8Encoding.GetString(buf[..((int)m - 1)]);
+                if (!Directory.Exists(_websiteDatabaseDirectory))
+                {
+                    pi = 2;
+                    message = "AstroDll Start(..): the website database directory does not exist; directory = '" + _websiteDatabaseDirectory + "'";
+                    goto NapiParameterError;
+                }
 
                 m = lengths[2];
                 fixed (byte* p = buf)
@@ -128,51 +120,40 @@ namespace RnoSoft.AstroDLL
                     goto NapiParameterError;
                 }
                 _logDirectory = _utf8Encoding.GetString(buf[..((int)m - 1)]);
+                if (!Directory.Exists(_logDirectory))
+                {
+                    Directory.CreateDirectory(_logDirectory);
+                }
 
-                _logFile = new FileStream(@"c:\temp\astro-log.txt", FileMode.Create, FileAccess.Write, FileShare.Read);
                 if (_mode == Mode.Build)
                 {
-                    _logFile.Write("build.start: "u8);
+                    _buildInfo = new FileStream(Path.Join(_websiteDatabaseDirectory, "BuildInfo.txt"), FileMode.Create, FileAccess.Write, FileShare.Read);
+                    _buildInfo.Write("build.start: "u8);
                 }
                 else
                 {
-                    _logFile.Write("server.start: "u8);
+                    _buildInfo = new FileStream(Path.Join(_logDirectory, "ServerInfo.txt"), FileMode.Create, FileAccess.Write, FileShare.Read);
+                    _buildInfo.Write("server.start: "u8);
                 }
-                _logFile.Write(_utf8Encoding.GetBytes(DateTime.Now.ToString("u")));
-                _logFile.Write(_newLine);
-                _logFile.Write("directory.website.database: "u8);
-                _logFile.Write(_utf8Encoding.GetBytes(_websiteDatabaseDirectory));
-                _logFile.Write(_newLine);
-                _logFile.Write("directory.log: "u8);
-                _logFile.Write(_utf8Encoding.GetBytes(_logDirectory));
-                _logFile.Write(_newLine);
-                _logFile.Flush();
-
-                lock (_lock)
-                {
-                    // This must be thread safe, so it is done in a lock.
-                    _state = State.Started;
-                }
+                _buildInfo.Write(_utf8Encoding.GetBytes(DateTime.Now.ToString("u")));
+                _buildInfo.Write(_newLine);
+                _buildInfo.Write("directory.website.database: "u8);
+                _buildInfo.Write(_utf8Encoding.GetBytes(_websiteDatabaseDirectory));
+                _buildInfo.Write(_newLine);
+                _buildInfo.Write("directory.log: "u8);
+                _buildInfo.Write(_utf8Encoding.GetBytes(_logDirectory));
+                _buildInfo.Write(_newLine);
+                _buildInfo.Flush();
                 return 0;
 
             NapiParameterError:
                 ThrowErrorBackToNode(env, $"{message}; napi_status = {status}; parameter_index = {pi}.");
-                lock (_lock)
-                {
-                    // This must be thread safe, so it is done in a lock.
-                    _state = State.Failed;
-                }
                 return 0;
             }
 
             catch (Exception ex)
             {
                 ThrowErrorBackToNode(env, ex);
-                lock (_lock)
-                {
-                    // This must be thread safe, so it is done in a lock.
-                    _state = State.Failed;
-                }
                 return 0;
             }
         }

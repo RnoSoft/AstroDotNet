@@ -24,11 +24,10 @@ namespace RnoSoft.AstroDLL
         private readonly static byte[] _newLine = _utf8Encoding.GetBytes(Environment.NewLine);
         private readonly static Lock _lock = new();
 
-        private static State _state = State.NotInUse;
         private static Mode _mode = Mode.Unknown;
         private static string _websiteDatabaseDirectory = "";
         private static string _logDirectory = "";
-        private static FileStream? _logFile = null;
+        private static FileStream? _buildInfo = null;
 
 
         #region Initialisation
@@ -57,8 +56,8 @@ namespace RnoSoft.AstroDLL
                     goto RegisterFunctionFailed;
                 }
 
-                name = "writeToLog"u8;
-                RegisterFunction(env, exports, name, &WriteToLog);
+                name = "buildInfoWrite"u8;
+                RegisterFunction(env, exports, name, &BuildInfoWrite);
                 if (status != napi_status.napi_ok)
                 {
                     goto RegisterFunctionFailed;
@@ -128,78 +127,6 @@ namespace RnoSoft.AstroDLL
                 {
                     NApi.ThrowError(env, null, p);
                 }
-            }
-            finally
-            {
-                if (rented is not null)
-                    ArrayPool<byte>.Shared.Return(rented);
-            }
-        }
-
-        #endregion
-
-
-
-
-
-        #region Marshalling helpers
-
-        /// <summary>
-        /// Reads a JavaScript string argument at the given index from a callback's arguments.
-        /// Returns null if the argument is missing.
-        /// </summary>
-        private static string? GetStringArg(nint env, nint info, int index)
-        {
-            nuint argc = (nuint)(index + 1);
-            nint* argv = stackalloc nint[index + 1];
-            NApi.GetCallbackInfo(env, info, &argc, argv, null, null);
-
-            if ((int)argc <= index)
-                return null;
-
-            // First call gets the UTF-8 byte length
-            NApi.GetValueStringUtf8(env, argv[index], null, 0, out nuint len);
-
-            // Allocate a buffer — on the stack for small strings, from the pool for large ones
-            int bufLen = (int)len + 1;
-            byte[]? rented = null;
-            Span<byte> buf = bufLen <= 512
-                ? stackalloc byte[bufLen]
-                : (rented = ArrayPool<byte>.Shared.Rent(bufLen));
-
-            try
-            {
-                fixed (byte* p = buf)
-                    NApi.GetValueStringUtf8(env, argv[index], p, len + 1, out _);
-
-                return Encoding.UTF8.GetString(buf[..(int)len]);
-            }
-            finally
-            {
-                if (rented is not null)
-                    ArrayPool<byte>.Shared.Return(rented);
-            }
-        }
-
-        /// <summary>
-        /// Creates a JavaScript string value from a .NET string.
-        /// </summary>
-        private static nint CreateJsString(nint env, string value)
-        {
-            int byteCount = Encoding.UTF8.GetByteCount(value);
-
-            byte[]? rented = null;
-            Span<byte> buf = byteCount <= 512
-                ? stackalloc byte[byteCount]
-                : (rented = ArrayPool<byte>.Shared.Rent(byteCount));
-
-            try
-            {
-                Encoding.UTF8.GetBytes(value, buf);
-                nint result;
-                fixed (byte* p = buf)
-                    NApi.CreateStringUtf8(env, p, (nuint)byteCount, out result);
-                return result;
             }
             finally
             {
