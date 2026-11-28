@@ -20,7 +20,7 @@ namespace RnoSoft.AstroDLL
                 int pi = -1;
                 napi_status status;
                 string message;
-                int c = 3;
+                int c = 4;
                 nuint argc = (nuint)(c);
                 nint* argv = stackalloc nint[c];
 
@@ -30,7 +30,7 @@ namespace RnoSoft.AstroDLL
                     message = "AstroDll Start(..): unexpected napi_status calling 'NApi.GetCallbackInfo'";
                     goto NapiParameterError;
                 }
-                if ((int)argc != 3)
+                if ((int)argc != c)
                 {
                     message = "AstroDll Start(..): expecting three arguments, the mode, the website database directory and the logging directory";
                     goto NapiParameterError;
@@ -57,7 +57,7 @@ namespace RnoSoft.AstroDLL
 
                 if (m > 512)
                 {
-                    message = "AstroDll Start(..): the maximum length the mode, the website database directory or the logging directory parameter is 512 Utf8 bytes";
+                    message = "AstroDll Start(..): the maximum length the mode, the website database directory, the logging directory or site parameter is 512 Utf8 bytes";
                     goto NapiParameterError;
                 }
                 Span<byte> buf = stackalloc byte[(int)m];
@@ -125,6 +125,19 @@ namespace RnoSoft.AstroDLL
                     Directory.CreateDirectory(_logDirectory);
                 }
 
+                m = lengths[3];
+                fixed (byte* p = buf)
+                {
+                    status = NApi.GetValueStringUtf8(env, argv[3], p, m, out _);
+                }
+                if (status != napi_status.napi_ok)
+                {
+                    pi = 4;
+                    message = "AstroDll Start(..): unexpected napi_status status getting the site";
+                    goto NapiParameterError;
+                }
+                _site = _utf8Encoding.GetString(buf[..((int)m - 1)]);
+
                 if (_mode == Mode.Build)
                 {
                     _buildInfo = new FileStream(Path.Join(_websiteDatabaseDirectory, "BuildInfo.txt"), FileMode.Create, FileAccess.Write, FileShare.Read);
@@ -142,6 +155,9 @@ namespace RnoSoft.AstroDLL
                 _buildInfo.Write(_newLine);
                 _buildInfo.Write("directory.log: "u8);
                 _buildInfo.Write(_utf8Encoding.GetBytes(_logDirectory));
+                _buildInfo.Write(_newLine);
+                _buildInfo.Write("site: "u8);
+                _buildInfo.Write(_utf8Encoding.GetBytes(_site));
                 _buildInfo.Write(_newLine);
                 _buildInfo.Flush();
                 return 0;

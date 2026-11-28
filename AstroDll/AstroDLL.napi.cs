@@ -27,6 +27,7 @@ namespace RnoSoft.AstroDLL
         private static Mode _mode = Mode.Unknown;
         private static string _websiteDatabaseDirectory = "";
         private static string _logDirectory = "";
+        private static string _site = "";
         private static FileStream? _buildInfo = null;
 
 
