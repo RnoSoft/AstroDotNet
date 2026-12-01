@@ -2,21 +2,22 @@
 // This file is licensed under the MIT license.
 // --------------------------------------------
 
+using RnoSoft.AstroCore;
+using RnoSoft.AstroCore.Links;
+using RnoSoft.AstroCore.Logging;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using static Microsoft.JavaScript.NodeApi.Runtime.JSRuntime;
 
 namespace RnoSoft.AstroDLL
 {
-    public static unsafe partial class AstroDll
+    public static unsafe partial class AstroDLL
     {
         [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
         private static nint Start(nint env, nint info)
         {
             try
             {
-                // Only one thread is executing this code, so it does not need to be thread safe.
-
                 int pi = -1;
                 napi_status status;
                 string message;
@@ -85,7 +86,7 @@ namespace RnoSoft.AstroDLL
 
                     default:
                         pi = 1;
-                        message = "AstroDll Start(..): the mode should be 'server' or 'build' (case sensetive); value = '" + _utf8Encoding.GetString(val) + "'";
+                        message = "AstroDll Start(..): the mode should be 'server' or 'build' (case sensetive); value = '" + Constants.UTF8Encoding.GetString(val) + "'";
                         goto NapiParameterError;
                 }
 
@@ -100,7 +101,7 @@ namespace RnoSoft.AstroDLL
                     message = "AstroDll Start(..): unexpected napi_status status getting the website database directory";
                     goto NapiParameterError;
                 }
-                _websiteDatabaseDirectory = _utf8Encoding.GetString(buf[..((int)m - 1)]);
+                _websiteDatabaseDirectory = Constants.UTF8Encoding.GetString(buf[..((int)m - 1)]);
                 if (!Directory.Exists(_websiteDatabaseDirectory))
                 {
                     pi = 2;
@@ -119,11 +120,12 @@ namespace RnoSoft.AstroDLL
                     message = "AstroDll Start(..): unexpected napi_status status getting the log directory";
                     goto NapiParameterError;
                 }
-                _logDirectory = _utf8Encoding.GetString(buf[..((int)m - 1)]);
+                _logDirectory = Constants.UTF8Encoding.GetString(buf[..((int)m - 1)]);
                 if (!Directory.Exists(_logDirectory))
                 {
                     Directory.CreateDirectory(_logDirectory);
                 }
+                Logger.LogDirectory = _logDirectory;
 
                 m = lengths[3];
                 fixed (byte* p = buf)
@@ -136,7 +138,7 @@ namespace RnoSoft.AstroDLL
                     message = "AstroDll Start(..): unexpected napi_status status getting the site";
                     goto NapiParameterError;
                 }
-                _site = _utf8Encoding.GetString(buf[..((int)m - 1)]);
+                _site = Constants.UTF8Encoding.GetString(buf[..((int)m - 1)]);
 
                 if (_mode == Mode.Build)
                 {
@@ -148,18 +150,45 @@ namespace RnoSoft.AstroDLL
                     _buildInfo = new FileStream(Path.Join(_logDirectory, "ServerInfo.txt"), FileMode.Create, FileAccess.Write, FileShare.Read);
                     _buildInfo.Write("server.start: "u8);
                 }
-                _buildInfo.Write(_utf8Encoding.GetBytes(DateTime.Now.ToString("u")));
-                _buildInfo.Write(_newLine);
+                _buildInfo.Write(Constants.UTF8Encoding.GetBytes(DateTime.Now.ToString("u")));
+                _buildInfo.Write(Constants.NewLineUTF8.Span);
                 _buildInfo.Write("directory.website.database: "u8);
-                _buildInfo.Write(_utf8Encoding.GetBytes(_websiteDatabaseDirectory));
-                _buildInfo.Write(_newLine);
+                _buildInfo.Write(Constants.UTF8Encoding.GetBytes(_websiteDatabaseDirectory));
+                _buildInfo.Write(Constants.NewLineUTF8.Span);
                 _buildInfo.Write("directory.log: "u8);
-                _buildInfo.Write(_utf8Encoding.GetBytes(_logDirectory));
-                _buildInfo.Write(_newLine);
+                _buildInfo.Write(Constants.UTF8Encoding.GetBytes(_logDirectory));
+                _buildInfo.Write(Constants.NewLineUTF8.Span);
                 _buildInfo.Write("site: "u8);
-                _buildInfo.Write(_utf8Encoding.GetBytes(_site));
-                _buildInfo.Write(_newLine);
+                _buildInfo.Write(Constants.UTF8Encoding.GetBytes(_site));
+                _buildInfo.Write(Constants.NewLineUTF8.Span);
                 _buildInfo.Flush();
+
+                LoadLinkResult result = Links.LoadLinks(LinkType.External, _websiteDatabaseDirectory, "", out Links? linksExternal);
+                if (result != LoadLinkResult.OK)
+                {
+                    message = Links.GetLoadLinksResultMessage(result);
+                    goto NapiParameterError;
+                }
+                if (linksExternal == null)
+                {
+                    message = "When creating the external links dictionary, load links returned OK and a null value for the dictionary.";
+                    goto NapiParameterError;
+                }
+                _linksExternal = linksExternal;
+
+                result = Links.LoadLinks(LinkType.Internal, _websiteDatabaseDirectory, _site, out Links? linksInternal);
+                if (result != LoadLinkResult.OK)
+                {
+                    message = Links.GetLoadLinksResultMessage(result);
+                    goto NapiParameterError;
+                }
+                if (linksInternal == null)
+                {
+                    message = "When creating the internal links dictionary, load links returned OK and a null value for the dictionary.";
+                    goto NapiParameterError;
+                }
+                _linksInternal= linksInternal;
+
                 return 0;
 
             NapiParameterError:
@@ -169,6 +198,9 @@ namespace RnoSoft.AstroDLL
 
             catch (Exception ex)
             {
+                DateTime dt = Logger.LogException(ex);
+                string s = dt.ToString("dd/MMM/yyyy HH:mm:ss.fffffff");
+                string m = $"AstroDLL Start(), unexpected exception @ {s}{Constants.NewLineUTF8}{ex.Message}";
                 ThrowErrorBackToNode(env, ex);
                 return 0;
             }

@@ -2,12 +2,13 @@
 // This file is licensed under the MIT license.
 // --------------------------------------------
 
+using RnoSoft.AstroCore;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 
 namespace RnoSoft.AstroDLL
 {
-    public static partial class AstroDll
+    public static partial class AstroDLL
     {
         [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
         private static nint End(nint env, nint info)
@@ -24,8 +25,8 @@ namespace RnoSoft.AstroDLL
                 {
                     _buildInfo!.Write("server.end: "u8);
                 }
-                _buildInfo.Write(_utf8Encoding.GetBytes(DateTime.Now.ToString("u")));
-                _buildInfo.Write(_newLine);
+                _buildInfo.Write(Constants.UTF8Encoding.GetBytes(DateTime.Now.ToString("u")));
+                _buildInfo.Write(Constants.NewLineUTF8.Span);
                 _buildInfo.Flush();
                 _buildInfo.Close();
 

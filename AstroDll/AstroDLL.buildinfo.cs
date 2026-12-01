@@ -1,13 +1,14 @@
 ﻿// This file is licensed under the MIT license.
 // --------------------------------------------
 
+using RnoSoft.AstroCore;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using static Microsoft.JavaScript.NodeApi.Runtime.JSRuntime;
 
 namespace RnoSoft.AstroDLL
 {
-    public static unsafe partial class AstroDll
+    public static unsafe partial class AstroDLL
     {
         [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
         private static nint BuildInfoWrite(nint env, nint info)
@@ -60,11 +61,11 @@ namespace RnoSoft.AstroDLL
                     }
                 }
 
-                lock (_lock)
+                lock (_s_lock)
                 {
                     // This must be thread safe.
                     _buildInfo!.Write(buf[..n]);
-                    _buildInfo.Write(_newLine);
+                    _buildInfo.Write(Constants.NewLineUTF8.Span);
                     _buildInfo.Flush();
                 }
 

@@ -2,6 +2,8 @@
 // This file is licensed under the MIT license.
 // --------------------------------------------
 
+using RnoSoft.AstroCore;
+using RnoSoft.AstroCore.Links;
 using System.Buffers;
 using System.Reflection;
 using System.Runtime.CompilerServices;
@@ -11,25 +13,17 @@ using static Microsoft.JavaScript.NodeApi.Runtime.JSRuntime;
 
 namespace RnoSoft.AstroDLL
 {
-    public static unsafe partial class AstroDll
+    public static unsafe partial class AstroDLL
     {
-        // All methods that can be called from node.js must be thread safe, unless otherwise specified. 
-        //
-        // All methods that can be called from node.js must be fast, no long running code.
-        //
-        // This code uses goto's of you don't like the goto, tough. Sometimes they make things easier, and
-        // more efficient.
-
-        private readonly static UTF8Encoding _utf8Encoding = new(false, true);
-        private readonly static byte[] _newLine = _utf8Encoding.GetBytes(Environment.NewLine);
-        private readonly static Lock _lock = new();
+        private readonly static Lock _s_lock = new();
 
         private static Mode _mode = Mode.Unknown;
         private static string _websiteDatabaseDirectory = "";
         private static string _logDirectory = "";
         private static string _site = "";
         private static FileStream? _buildInfo = null;
-
+        private static Links _linksExternal = Links.NullLinksExternal;
+        private static Links _linksInternal = Links.NullLinksInternal;
 
         #region Initialisation
 
@@ -57,6 +51,20 @@ namespace RnoSoft.AstroDLL
                     goto RegisterFunctionFailed;
                 }
 
+                name = "getExternalLink"u8;
+                RegisterFunction(env, exports, name, &GetExternalLink);
+                if (status != napi_status.napi_ok)
+                {
+                    goto RegisterFunctionFailed;
+                }
+
+                name = "getInternalLink"u8;
+                RegisterFunction(env, exports, name, &GetInternalLink);
+                if (status != napi_status.napi_ok)
+                {
+                    goto RegisterFunctionFailed;
+                }
+
                 name = "buildInfoWrite"u8;
                 RegisterFunction(env, exports, name, &BuildInfoWrite);
                 if (status != napi_status.napi_ok)
@@ -67,7 +75,7 @@ namespace RnoSoft.AstroDLL
                 return exports;
 
             RegisterFunctionFailed:
-                string message = $"AstroDll.RegisterFunction(...): register function failed; name = '{_utf8Encoding.GetString(name)}'; napi_status: '{status}'.";
+                string message = $"AstroDll.RegisterFunction(...): register function failed; name = '{Constants.UTF8Encoding.GetString(name)}'; napi_status: '{status}'.";
                 ThrowErrorBackToNode(env, message);
                 return exports;
             }
@@ -138,6 +146,6 @@ namespace RnoSoft.AstroDLL
 
         #endregion
 
-     }
+    }
 }
 
