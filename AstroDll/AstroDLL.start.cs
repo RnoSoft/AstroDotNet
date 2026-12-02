@@ -13,6 +13,17 @@ namespace RnoSoft.AstroDLL
 {
     public static unsafe partial class AstroDLL
     {
+        private readonly static Lock _s_lock = new();
+
+        private static Mode _mode = Mode.Unknown;
+        private static string _directoryWebsiteDatabase = "";
+        private static string _directoryLogs = "";
+        private static string _site = "";
+        private static FileStream? _buildInfo = null;
+        private static Links _linksExternal = Links.NullLinksExternal;
+        private static Links _linksInternal = Links.NullLinksInternal;
+
+
         [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
         private static nint Start(nint env, nint info)
         {
@@ -101,11 +112,11 @@ namespace RnoSoft.AstroDLL
                     message = "AstroDll Start(..): unexpected napi_status status getting the website database directory";
                     goto NapiParameterError;
                 }
-                _websiteDatabaseDirectory = Constants.UTF8Encoding.GetString(buf[..((int)m - 1)]);
-                if (!Directory.Exists(_websiteDatabaseDirectory))
+                _directoryWebsiteDatabase = Constants.UTF8Encoding.GetString(buf[..((int)m - 1)]);
+                if (!Directory.Exists(_directoryWebsiteDatabase))
                 {
                     pi = 2;
-                    message = "AstroDll Start(..): the website database directory does not exist; directory = '" + _websiteDatabaseDirectory + "'";
+                    message = "AstroDll Start(..): the website database directory does not exist; directory = '" + _directoryWebsiteDatabase + "'";
                     goto NapiParameterError;
                 }
 
@@ -120,12 +131,12 @@ namespace RnoSoft.AstroDLL
                     message = "AstroDll Start(..): unexpected napi_status status getting the log directory";
                     goto NapiParameterError;
                 }
-                _logDirectory = Constants.UTF8Encoding.GetString(buf[..((int)m - 1)]);
-                if (!Directory.Exists(_logDirectory))
+                _directoryLogs = Constants.UTF8Encoding.GetString(buf[..((int)m - 1)]);
+                if (!Directory.Exists(_directoryLogs))
                 {
-                    Directory.CreateDirectory(_logDirectory);
+                    Directory.CreateDirectory(_directoryLogs);
                 }
-                Logger.LogDirectory = _logDirectory;
+                Logger.LogDirectory = _directoryLogs;
 
                 m = lengths[3];
                 fixed (byte* p = buf)
@@ -142,28 +153,28 @@ namespace RnoSoft.AstroDLL
 
                 if (_mode == Mode.Build)
                 {
-                    _buildInfo = new FileStream(Path.Join(_websiteDatabaseDirectory, "BuildInfo.txt"), FileMode.Create, FileAccess.Write, FileShare.Read);
+                    _buildInfo = new FileStream(Path.Join(_directoryWebsiteDatabase, "BuildInfo.txt"), FileMode.Create, FileAccess.Write, FileShare.Read);
                     _buildInfo.Write("build.start: "u8);
                 }
                 else
                 {
-                    _buildInfo = new FileStream(Path.Join(_logDirectory, "ServerInfo.txt"), FileMode.Create, FileAccess.Write, FileShare.Read);
+                    _buildInfo = new FileStream(Path.Join(_directoryLogs, "ServerInfo.txt"), FileMode.Create, FileAccess.Write, FileShare.Read);
                     _buildInfo.Write("server.start: "u8);
                 }
                 _buildInfo.Write(Constants.UTF8Encoding.GetBytes(DateTime.Now.ToString("u")));
                 _buildInfo.Write(Constants.NewLineUTF8.Span);
                 _buildInfo.Write("directory.website.database: "u8);
-                _buildInfo.Write(Constants.UTF8Encoding.GetBytes(_websiteDatabaseDirectory));
+                _buildInfo.Write(Constants.UTF8Encoding.GetBytes(_directoryWebsiteDatabase));
                 _buildInfo.Write(Constants.NewLineUTF8.Span);
                 _buildInfo.Write("directory.log: "u8);
-                _buildInfo.Write(Constants.UTF8Encoding.GetBytes(_logDirectory));
+                _buildInfo.Write(Constants.UTF8Encoding.GetBytes(_directoryLogs));
                 _buildInfo.Write(Constants.NewLineUTF8.Span);
                 _buildInfo.Write("site: "u8);
                 _buildInfo.Write(Constants.UTF8Encoding.GetBytes(_site));
                 _buildInfo.Write(Constants.NewLineUTF8.Span);
                 _buildInfo.Flush();
 
-                LoadLinkResult result = Links.LoadLinks(LinkType.External, _websiteDatabaseDirectory, _site, out Links? linksExternal);
+                LoadLinkResult result = Links.LoadLinks(LinkType.External, _directoryWebsiteDatabase, _site, out Links? linksExternal);
                 if (result != LoadLinkResult.OK)
                 {
                     message = Links.GetLoadLinksResultMessage(result);
@@ -176,7 +187,7 @@ namespace RnoSoft.AstroDLL
                 }
                 _linksExternal = linksExternal;
 
-                result = Links.LoadLinks(LinkType.Internal, _websiteDatabaseDirectory, _site, out Links? linksInternal);
+                result = Links.LoadLinks(LinkType.Internal, _directoryWebsiteDatabase, _site, out Links? linksInternal);
                 if (result != LoadLinkResult.OK)
                 {
                     message = Links.GetLoadLinksResultMessage(result);

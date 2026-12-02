@@ -3,7 +3,7 @@
 // --------------------------------------------
 
 using RnoSoft.AstroCore;
-using RnoSoft.AstroCore.Links;
+using RnoSoft.AstroCore.Logging;
 using System.Buffers;
 using System.Reflection;
 using System.Runtime.CompilerServices;
@@ -15,16 +15,6 @@ namespace RnoSoft.AstroDLL
 {
     public static unsafe partial class AstroDLL
     {
-        private readonly static Lock _s_lock = new();
-
-        private static Mode _mode = Mode.Unknown;
-        private static string _websiteDatabaseDirectory = "";
-        private static string _logDirectory = "";
-        private static string _site = "";
-        private static FileStream? _buildInfo = null;
-        private static Links _linksExternal = Links.NullLinksExternal;
-        private static Links _linksInternal = Links.NullLinksInternal;
-
         #region Initialisation
 
         [UnmanagedCallersOnly(EntryPoint = "napi_register_module_v1", CallConvs = [typeof(CallConvCdecl)])]
@@ -35,7 +25,7 @@ namespace RnoSoft.AstroDLL
                 napi_status status;
                 ReadOnlySpan<byte> name;
 
-                NativeLibrary.SetDllImportResolver(Assembly.GetExecutingAssembly(), ResolveDllImport);
+                NativeLibrary.SetDllImportResolver(Assembly.GetExecutingAssembly(), ResolveDLLImport);
                 
                 name = "start"u8;
                 status = RegisterFunction(env, exports, name, &Start);
@@ -75,13 +65,16 @@ namespace RnoSoft.AstroDLL
                 return exports;
 
             RegisterFunctionFailed:
-                string message = $"AstroDll.RegisterFunction(...): register function failed; name = '{Constants.UTF8Encoding.GetString(name)}'; napi_status: '{status}'.";
+                string message = $"AstroDll.RegisterFunction(...): register function failed; name = '{Constants.UTF8Encoding.GetString(name)}'; napi_status: {status}.";
                 ThrowErrorBackToNode(env, message);
                 return exports;
             }
 
             catch (Exception ex)
             {
+                DateTime dt = Logger.LogException(ex);
+                string s = dt.ToString("dd/MMM/yyyy HH:mm:ss.fffffff");
+                string m = $"AstroDLL Start(), unexpected exception @ {s}{Constants.NewLineUTF8}{ex.Message}";
                 ThrowErrorBackToNode(env, $"AstroDll.Init(...): unhandled exception; '{ex}.");
                 return exports;
             }
@@ -102,11 +95,11 @@ namespace RnoSoft.AstroDLL
             }
         }
 
-        private static nint ResolveDllImport(string libraryName, Assembly assembly, DllImportSearchPath? searchPath)
+        private static nint ResolveDLLImport(string libraryName, Assembly assembly, DllImportSearchPath? searchPath)
         {
             if (libraryName is not "node")
             {
-                throw new Exception("AstroDll.ResolveDllImport(...): the libraryName parameter is not 'node'.");
+                throw new Exception("AstroDll.ResolveDLLImport(...): the 'libraryName' parameter is not 'node'.");
             }
             return NativeLibrary.GetMainProgramHandle();
         }
