@@ -2,8 +2,10 @@
 // This file is licensed under the MIT license.
 // --------------------------------------------
 
-using RnoSoft.AstroCore.Links;
 using RnoSoft.AstroCore;
+using RnoSoft.AstroCore.Links;
+using RnoSoft.AstroCore.Logging;
+using System.Buffers;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using static Microsoft.JavaScript.NodeApi.Runtime.JSRuntime;
@@ -26,54 +28,32 @@ namespace RnoSoft.AstroDLL
 
         private static nint GetLink(nint env, nint info, LinkType type, Links links)
         {
+            byte[]? rented = null;
+
             try
             {
-                int pi = -1;
                 napi_status status;
+                int paramCount = 4;
+                nint* argv = stackalloc nint[paramCount];
+                Span<nuint> paramLengths = stackalloc nuint[paramCount];
                 string message;
-                int c = 2;
-                nuint argc = (nuint)(c);
-                nint* argv = stackalloc nint[c];
 
-                status = NApi.GetCallbackInfo(env, info, &argc, argv, null, null);
+                status = GetParameterInfoBufferContainsMany(paramCount, env, info, argv, paramLengths, out nuint bufLength);
                 if (status != napi_status.napi_ok)
                 {
-                    message = "AstroDll GetLink(..): unexpected napi_status calling 'NApi.GetCallbackInfo'";
-                    goto NapiParameterError;
-                }
-                if ((int)argc != c)
-                {
-                    message = "AstroDll GetLink(..): expecting two arguments, the link name and the slug";
+                    message = "AstroDll Start(..): unexpected napi_status calling 'GetParameterInfoBufferContainsOneParam(...)'";
                     goto NapiParameterError;
                 }
 
-                nuint m = 0;
-                Span<nuint> lengths = stackalloc nuint[c];
-                for (int i = 0; i < c; i++)
-                {
-                    status = NApi.GetValueStringUtf8(env, argv[i], null, 0, out nuint len);
-                    if (status != napi_status.napi_ok)
-                    {
-                        pi = i++;
-                        message = "AstroDll GetLink(..): unexpected napi_status status getting the length of a parameter";
-                        goto NapiParameterError;
-                    }
-                    len++;
-                    lengths[i] = len;
-                    if (len > m)
-                    {
-                        m = len;
-                    }
-                }
+                int o = 0;
+                int l = (int)bufLength;
+                Span<byte> buf = bufLength <= 512 ? stackalloc byte[l] : (rented = ArrayPool<byte>.Shared.Rent(l));
 
-                if (m > 512)
-                {
-                    message = "AstroDll GetLink(..): the maximum length the link name or slug is 512 Utf8 bytes";
-                    goto NapiParameterError;
-                }
-                Span<byte> buf = stackalloc byte[(int)m];
-
-                m = lengths[0];
+                nuint m = paramLengths[0];
+                int j = (int)m;
+                int k = (int)m - 1;
+                Span<byte> name = buf[o..j];
+                o += j;
                 fixed (byte* p = buf)
                 {
                     status = NApi.GetValueStringUtf8(env, argv[0], p, m, out _);
@@ -83,7 +63,22 @@ namespace RnoSoft.AstroDLL
                         goto NapiParameterError;
                     }
                 }
-                ReadOnlySpan<byte> name = buf[..((int)m - 1)];
+                name = name[0..k];
+
+                m = paramLengths[1];
+                j = (int)m;
+                k = (int)m - 1;
+                Span<byte> slug = buf[o..j];
+                fixed (byte* p = buf)
+                {
+                    status = NApi.GetValueStringUtf8(env, argv[1], p, m, out _);
+                    if (status != napi_status.napi_ok)
+                    {
+                        message = "AstroDll GetLink(..): unexpected napi_status status getting the slug";
+                        goto NapiParameterError;
+                    }
+                }
+                slug = slug[0..k];
 
                 ReadOnlySpan<byte> link = links.GetLink(name);
 
@@ -98,22 +93,6 @@ namespace RnoSoft.AstroDLL
                         _buildInfo!.Write("link.internal:"u8);
                     }
                     _buildInfo!.Write(name);
-                }
-
-                m = lengths[1];
-                fixed (byte* p = buf)
-                {
-                    status = NApi.GetValueStringUtf8(env, argv[1], p, m, out _);
-                    if (status != napi_status.napi_ok)
-                    {
-                        message = "AstroDll GetLink(..): unexpected napi_status status getting the slug";
-                        goto NapiParameterError;
-                    }
-                }
-                ReadOnlySpan<byte> slug = buf[..((int)m - 1)];
-
-                lock (_s_lock)
-                {
                     _buildInfo.WriteByte((byte)',');
                     _buildInfo.Write(slug);
                     _buildInfo.Write(Constants.NewLineUTF8.Span);
@@ -133,14 +112,25 @@ namespace RnoSoft.AstroDLL
 
 
             NapiParameterError:
-                ThrowErrorBackToNode(env, $"{message}; link type = {type}; napi_status = {status}; parameter_index = {pi}.");
+                ThrowErrorBackToNode(env, $"{message}; link type = {type}; napi_status = {status}.");
                 return 0;
             }
 
             catch (Exception ex)
             {
+                DateTime dt = Logger.LogException(ex);
+                string s = dt.ToString("dd/MMM/yyyy HH:mm:ss.fffffff");
+                string m = $"AstroDLL GetLink(), unexpected exception @ {s}{Constants.NewLineUTF8}{ex.Message}";
                 ThrowErrorBackToNode(env, ex);
                 return 0;
+            }
+
+            finally
+            {
+                if (rented is not null)
+                {
+                    ArrayPool<byte>.Shared.Return(rented);
+                }
             }
         }
     }
