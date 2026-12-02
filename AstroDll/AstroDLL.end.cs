@@ -3,6 +3,8 @@
 // --------------------------------------------
 
 using RnoSoft.AstroCore;
+using RnoSoft.AstroCore.Links;
+using RnoSoft.AstroCore.Logging;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 
@@ -13,10 +15,15 @@ namespace RnoSoft.AstroDLL
         [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
         private static nint End(nint env, nint info)
         {
-            // Only one thread is executing this code, so it does not need to be thread safe.
-
             try
             {
+                _mode = Mode.Unknown;
+                _directoryLogs = "";
+                _directoryWebsiteDatabase = "";
+                _site = "";
+                _linksExternal = Links.NullLinksExternal;
+                _linksInternal = Links.NullLinksInternal;   
+
                 if (_mode == Mode.Build)
                 {
                     _buildInfo!.Write("build.end: "u8);
@@ -29,11 +36,14 @@ namespace RnoSoft.AstroDLL
                 _buildInfo.Write(Constants.NewLineUTF8.Span);
                 _buildInfo.Flush();
                 _buildInfo.Close();
-
+                _buildInfo = null;
                 return 0;
             }
             catch (Exception ex)
             {
+                DateTime dt = Logger.LogException(ex);
+                string s = dt.ToString("dd/MMM/yyyy HH:mm:ss.fffffff");
+                string m = $"AstroDLL Start(), unexpected exception @ {s}{Constants.NewLineUTF8}{ex.Message}";
                 ThrowErrorBackToNode(env, ex);
                 return 0;
             }

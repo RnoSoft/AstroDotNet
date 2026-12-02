@@ -139,6 +139,52 @@ namespace RnoSoft.AstroDLL
 
         #endregion
 
+        #region Parameters
+
+        private static napi_status GetParameterInfoBufferContainsOneParam(int paramCount, nint env, nint info, nint* argv, Span<nuint> paramLengths, out nuint bufLength)
+        {
+            nuint argc = (nuint)paramCount;
+
+            bufLength = 0;
+            napi_status status = NApi.GetCallbackInfo(env, info, &argc, argv, null, null);
+            if (status != napi_status.napi_ok)
+            {
+                return status;
+            }
+            if ((int)argc != paramCount)
+            {
+                throw new Exception("The number of parameters is not as expected.");
+            }
+
+            bufLength = 0;
+            for (int i = 0; i < paramCount; i++)
+            {
+                status = NApi.GetValueStringUtf8(env, argv[i], null, 0, out nuint len);
+                if (status != napi_status.napi_ok)
+                {
+                    return status;
+                }
+                len++;  // includes trailing zero.
+                paramLengths[i] = len;
+                if (len > bufLength)
+                {
+                    bufLength = len;
+                }
+            }
+
+            return napi_status.napi_ok;
+        }
+
+        private static napi_status GetParameterInfoBufferContainsMany(int paramCount)
+        {
+
+
+
+
+            return napi_status.napi_ok;
+        }
+
+        #endregion
     }
 }
 

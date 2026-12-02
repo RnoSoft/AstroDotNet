@@ -5,6 +5,7 @@
 using RnoSoft.AstroCore;
 using RnoSoft.AstroCore.Links;
 using RnoSoft.AstroCore.Logging;
+using System.Buffers;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using static Microsoft.JavaScript.NodeApi.Runtime.JSRuntime;
@@ -19,62 +20,37 @@ namespace RnoSoft.AstroDLL
         private static string _directoryWebsiteDatabase = "";
         private static string _directoryLogs = "";
         private static string _site = "";
-        private static FileStream? _buildInfo = null;
         private static Links _linksExternal = Links.NullLinksExternal;
         private static Links _linksInternal = Links.NullLinksInternal;
+        private static FileStream? _buildInfo = null;
+
 
 
         [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
         private static nint Start(nint env, nint info)
         {
+            byte[]? rented = null;
+
             try
             {
-                int pi = -1;
+                int pi = 0;
                 napi_status status;
+                int paramCount = 4;
+                nint* argv = stackalloc nint[paramCount];
+                Span<nuint> paramLengths = stackalloc nuint[paramCount];
                 string message;
-                int c = 4;
-                nuint argc = (nuint)(c);
-                nint* argv = stackalloc nint[c];
 
-                status = NApi.GetCallbackInfo(env, info, &argc, argv, null, null);
+                status = GetParameterInfoBufferContainsOneParam(paramCount, env, info, argv, paramLengths, out nuint bufLength);
                 if (status != napi_status.napi_ok)
                 {
-                    message = "AstroDll Start(..): unexpected napi_status calling 'NApi.GetCallbackInfo'";
-                    goto NapiParameterError;
-                }
-                if ((int)argc != c)
-                {
-                    message = "AstroDll Start(..): expecting three arguments, the mode, the website database directory and the logging directory";
+                    message = "AstroDll Start(..): unexpected napi_status calling 'GetParameterInfoBufferContainsOneParam(...)'";
                     goto NapiParameterError;
                 }
 
-                nuint m = 0;
-                Span<nuint> lengths = stackalloc nuint[c];
-                for (int i = 0; i < c; i++)
-                {
-                    status = NApi.GetValueStringUtf8(env, argv[i], null, 0, out nuint len);
-                    if (status != napi_status.napi_ok)
-                    {
-                        pi = i++;
-                        message = "AstroDll Start(..): unexpected napi_status status getting the length of a parameter";
-                        goto NapiParameterError;
-                    }
-                    len++;
-                    lengths[i] = len;
-                    if (len > m)
-                    {
-                        m = len;
-                    }
-                }
+                int l = (int)bufLength;
+                Span<byte> buf = bufLength <= 512 ? stackalloc byte[l] : (rented = ArrayPool<byte>.Shared.Rent(l));
 
-                if (m > 512)
-                {
-                    message = "AstroDll Start(..): the maximum length the mode, the website database directory, the logging directory or site parameter is 512 Utf8 bytes";
-                    goto NapiParameterError;
-                }
-                Span<byte> buf = stackalloc byte[(int)m];
-
-                m = lengths[0];
+                nuint m = paramLengths[0];
                 fixed (byte* p = buf)
                 {
                     status = NApi.GetValueStringUtf8(env, argv[0], p, m, out _);
@@ -101,7 +77,7 @@ namespace RnoSoft.AstroDLL
                         goto NapiParameterError;
                 }
 
-                m = lengths[1];
+                m = paramLengths[1];
                 fixed (byte* p = buf)
                 {
                     status = NApi.GetValueStringUtf8(env, argv[1], p, m, out _);
@@ -120,7 +96,7 @@ namespace RnoSoft.AstroDLL
                     goto NapiParameterError;
                 }
 
-                m = lengths[2];
+                m = paramLengths[2];
                 fixed (byte* p = buf)
                 {
                     status = NApi.GetValueStringUtf8(env, argv[2], p, m, out _);
@@ -138,7 +114,7 @@ namespace RnoSoft.AstroDLL
                 }
                 Logger.LogDirectory = _directoryLogs;
 
-                m = lengths[3];
+                m = paramLengths[3];
                 fixed (byte* p = buf)
                 {
                     status = NApi.GetValueStringUtf8(env, argv[3], p, m, out _);
@@ -150,6 +126,23 @@ namespace RnoSoft.AstroDLL
                     goto NapiParameterError;
                 }
                 _site = Constants.UTF8Encoding.GetString(buf[..((int)m - 1)]);
+
+                LoadLinkResult result = Links.LoadLinks(LinkType.External, _directoryWebsiteDatabase, _site, out _linksExternal);
+                if (result != LoadLinkResult.OK)
+                {
+                    message = Links.GetLoadLinksResultMessage(result);
+                    goto NapiParameterError;
+                }
+
+                result = Links.LoadLinks(LinkType.Internal, _directoryWebsiteDatabase, _site, out _linksInternal);
+                if (result != LoadLinkResult.OK)
+                {
+                    message = Links.GetLoadLinksResultMessage(result);
+                    goto NapiParameterError;
+                }
+
+
+
 
                 if (_mode == Mode.Build)
                 {
@@ -174,32 +167,6 @@ namespace RnoSoft.AstroDLL
                 _buildInfo.Write(Constants.NewLineUTF8.Span);
                 _buildInfo.Flush();
 
-                LoadLinkResult result = Links.LoadLinks(LinkType.External, _directoryWebsiteDatabase, _site, out Links? linksExternal);
-                if (result != LoadLinkResult.OK)
-                {
-                    message = Links.GetLoadLinksResultMessage(result);
-                    goto NapiParameterError;
-                }
-                if (linksExternal == null)
-                {
-                    message = "When creating the external links dictionary, load links returned OK and a null value for the dictionary.";
-                    goto NapiParameterError;
-                }
-                _linksExternal = linksExternal;
-
-                result = Links.LoadLinks(LinkType.Internal, _directoryWebsiteDatabase, _site, out Links? linksInternal);
-                if (result != LoadLinkResult.OK)
-                {
-                    message = Links.GetLoadLinksResultMessage(result);
-                    goto NapiParameterError;
-                }
-                if (linksInternal == null)
-                {
-                    message = "When creating the internal links dictionary, load links returned OK and a null value for the dictionary.";
-                    goto NapiParameterError;
-                }
-                _linksInternal= linksInternal;
-
                 return 0;
 
             NapiParameterError:
@@ -214,6 +181,12 @@ namespace RnoSoft.AstroDLL
                 string m = $"AstroDLL Start(), unexpected exception @ {s}{Constants.NewLineUTF8}{ex.Message}";
                 ThrowErrorBackToNode(env, ex);
                 return 0;
+            }
+
+            finally
+            {
+                if (rented is not null)
+                    ArrayPool<byte>.Shared.Return(rented);
             }
         }
     }
