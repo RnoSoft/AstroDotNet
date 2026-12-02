@@ -33,7 +33,7 @@ namespace RnoSoft.AstroDLL
             try
             {
                 napi_status status;
-                int paramCount = 4;
+                int paramCount = 2;
                 nint* argv = stackalloc nint[paramCount];
                 Span<nuint> paramLengths = stackalloc nuint[paramCount];
                 string message;
@@ -44,17 +44,14 @@ namespace RnoSoft.AstroDLL
                     message = "AstroDll Start(..): unexpected napi_status calling 'GetParameterInfoBufferContainsOneParam(...)'";
                     goto NapiParameterError;
                 }
-
-                int o = 0;
                 int l = (int)bufLength;
                 Span<byte> buf = bufLength <= 512 ? stackalloc byte[l] : (rented = ArrayPool<byte>.Shared.Rent(l));
 
                 nuint m = paramLengths[0];
-                int j = (int)m;
-                int k = (int)m - 1;
-                Span<byte> name = buf[o..j];
-                o += j;
-                fixed (byte* p = buf)
+                int i = (int)m;
+                Span<byte> name = buf[0..i];
+                buf = buf[i..];
+                fixed (byte* p = name)
                 {
                     status = NApi.GetValueStringUtf8(env, argv[0], p, m, out _);
                     if (status != napi_status.napi_ok)
@@ -63,13 +60,12 @@ namespace RnoSoft.AstroDLL
                         goto NapiParameterError;
                     }
                 }
-                name = name[0..k];
+                name = name[0..(i - 1)];
 
                 m = paramLengths[1];
-                j = (int)m;
-                k = (int)m - 1;
-                Span<byte> slug = buf[o..j];
-                fixed (byte* p = buf)
+                i = (int)m;
+                Span<byte> slug = buf[0..i];
+                fixed (byte* p = slug)
                 {
                     status = NApi.GetValueStringUtf8(env, argv[1], p, m, out _);
                     if (status != napi_status.napi_ok)
@@ -78,7 +74,7 @@ namespace RnoSoft.AstroDLL
                         goto NapiParameterError;
                     }
                 }
-                slug = slug[0..k];
+                slug = slug[0..(i - 1)];
 
                 ReadOnlySpan<byte> link = links.GetLink(name);
 

@@ -22,7 +22,6 @@
 		<RunAnalyzersDuringLiveAnalysis>True</RunAnalyzersDuringLiveAnalysis>
 		<EnableNETAnalyzers>True</EnableNETAnalyzers>
 		<Features>$(Features);runtime-async=on</Features>
-		<StartupObject>RnoSoft.AstroDLL.Test.Program</StartupObject>
 	</PropertyGroup>
 
 	<ItemGroup>
