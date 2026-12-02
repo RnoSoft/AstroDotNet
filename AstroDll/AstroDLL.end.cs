@@ -43,7 +43,7 @@ namespace RnoSoft.AstroDLL
             {
                 DateTime dt = Logger.LogException(ex);
                 string s = dt.ToString("dd/MMM/yyyy HH:mm:ss.fffffff");
-                string m = $"AstroDLL Start(), unexpected exception @ {s}{Constants.NewLineUTF8}{ex.Message}";
+                string m = $"AstroDLL End(), unexpected exception @ {s}{Constants.NewLineUTF8}{ex.Message}";
                 ThrowErrorBackToNode(env, ex);
                 return 0;
             }

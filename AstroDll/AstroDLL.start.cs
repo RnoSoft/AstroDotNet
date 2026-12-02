@@ -33,7 +33,7 @@ namespace RnoSoft.AstroDLL
 
             try
             {
-                int pi = 0;
+                int pi = -1;
                 napi_status status;
                 int paramCount = 4;
                 nint* argv = stackalloc nint[paramCount];
@@ -186,7 +186,9 @@ namespace RnoSoft.AstroDLL
             finally
             {
                 if (rented is not null)
+                {
                     ArrayPool<byte>.Shared.Return(rented);
+                }
             }
         }
     }

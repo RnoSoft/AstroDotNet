@@ -2,6 +2,8 @@
 // --------------------------------------------
 
 using RnoSoft.AstroCore;
+using RnoSoft.AstroCore.Logging;
+using System.Buffers;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using static Microsoft.JavaScript.NodeApi.Runtime.JSRuntime;
@@ -13,6 +15,8 @@ namespace RnoSoft.AstroDLL
         [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
         private static nint BuildInfoWrite(nint env, nint info)
         {
+            byte[]? rented = null;
+
             try
             {
                 int pi = -1;
@@ -41,14 +45,10 @@ namespace RnoSoft.AstroDLL
                     goto NapiParameterError;
                 }
 
-                int n = (int)m;
+                int i = (int)m;
+                int j = i + 1;
                 m++;
-                if (m > 512)
-                {
-                    message = "AstroDll BuildInfoWrite(..): the maximum length the parameter is 512 Utf8 bytes";
-                    goto NapiParameterError;
-                }
-                Span<byte> buf = stackalloc byte[(int)m];
+                Span<byte> buf = m <= 512 ? stackalloc byte[j] : (rented = ArrayPool<byte>.Shared.Rent(j));
 
                 fixed (byte* p = buf)
                 {
@@ -64,7 +64,7 @@ namespace RnoSoft.AstroDLL
                 lock (_s_lock)
                 {
                     // This must be thread safe.
-                    _buildInfo!.Write(buf[..n]);
+                    _buildInfo!.Write(buf[..i]);
                     _buildInfo.Write(Constants.NewLineUTF8.Span);
                     _buildInfo.Flush();
                 }
@@ -78,8 +78,19 @@ namespace RnoSoft.AstroDLL
 
             catch (Exception ex)
             {
+                DateTime dt = Logger.LogException(ex);
+                string s = dt.ToString("dd/MMM/yyyy HH:mm:ss.fffffff");
+                string m = $"AstroDLL BuildInfoWrite(), unexpected exception @ {s}{Constants.NewLineUTF8}{ex.Message}";
                 ThrowErrorBackToNode(env, ex.Message);
                 return 0;
+            }
+
+            finally
+            {
+                if (rented is not null)
+                {
+                    ArrayPool<byte>.Shared.Return(rented);
+                }
             }
         }
     }
