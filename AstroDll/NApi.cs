@@ -18,10 +18,6 @@ namespace RnoSoft.AstroDLL
         [LibraryImport("node", EntryPoint = "napi_set_named_property")]
         internal static partial napi_status SetNamedProperty(nint env, nint obj, byte* utf8name, nint value);
 
-
-
-
-
         [LibraryImport("node", EntryPoint = "napi_get_cb_info")]
         internal static partial napi_status GetCallbackInfo(nint env, nint cbinfo, nuint* argc, nint* argv, nint* thisArg, nint* data);
 

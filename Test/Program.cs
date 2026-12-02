@@ -74,12 +74,12 @@ namespace RnoSoft.AstroDLL.Test
 
         private static void TestExternalLinks()
         {
-            LoadLinkResult result = Links.LoadLinks(LinkType.External, WebsiteDatabse, "", out Links? linksExternal);
-            if (linksExternal is null)
+            LoadLinkResult result = Links.LoadLinks(LinkType.External, WebsiteDatabse, Site, out Links linksExternal);
+            if (result != LoadLinkResult.OK)
             {
-                Console.Write("Failed to load the external links");
-                Console.Write(Links.GetLoadLinksResultMessage(result));
-                Console.Write("Press return ToolboxItemAttribute continue");
+                Console.WriteLine("Load external links failed.");
+                Console.WriteLine(Links.GetLoadLinksResultMessage(result));
+                Console.WriteLine("Press any key to continue");
                 _ = Console.ReadLine();
             }
             else
@@ -91,12 +91,12 @@ namespace RnoSoft.AstroDLL.Test
 
         private static void TestInternalLinks()
         {
-            LoadLinkResult result = Links.LoadLinks(LinkType.Internal, WebsiteDatabse, Site, out Links? linksInternal);
-            if (linksInternal is null)
+            LoadLinkResult result = Links.LoadLinks(LinkType.Internal, WebsiteDatabse, Site, out Links linksInternal);
+            if (result != LoadLinkResult.OK)
             {
-                Console.Write("Failed to load the internal links");
-                Console.Write(Links.GetLoadLinksResultMessage(result));
-                Console.Write("Press return ToolboxItemAttribute continue");
+                Console.WriteLine("Load internal links failed.");
+                Console.WriteLine(Links.GetLoadLinksResultMessage(result));
+                Console.WriteLine("Press return to continue");
                 _ = Console.ReadLine();
             }
             else

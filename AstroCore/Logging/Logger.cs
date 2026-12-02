@@ -12,7 +12,7 @@ namespace RnoSoft.AstroCore.Logging
         // All code in this class must be thread safe.
         // -------------------------------------------
 
-        // We don't expect many unexpected exceptions, so this code is not uer efficint.
+        // We don't expect many unexpected exceptions, so this code is not uber efficint.
 
         private readonly static Lock _lock = new();
         private static string _logDirectory = @"c:/Temp/Astro.Logs";

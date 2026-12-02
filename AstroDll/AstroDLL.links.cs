@@ -86,11 +86,6 @@ namespace RnoSoft.AstroDLL
                 ReadOnlySpan<byte> name = buf[..((int)m - 1)];
 
                 ReadOnlySpan<byte> link = links.GetLink(name);
-                if (link.Length == 0)
-                {
-                    message = $"AstroDll GetLink(..): the link does not exist; link name = '{Constants.UTF8Encoding.GetString(name)}'";
-                    goto NapiParameterError;
-                }
 
                 lock (_s_lock)
                 {
@@ -119,7 +114,9 @@ namespace RnoSoft.AstroDLL
 
                 lock (_s_lock)
                 {
+                    _buildInfo.WriteByte((byte)',');
                     _buildInfo.Write(slug);
+                    _buildInfo.Write(Constants.NewLineUTF8.Span);
                     _buildInfo.Flush();
                 }
 

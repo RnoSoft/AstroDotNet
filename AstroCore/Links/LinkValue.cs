@@ -4,7 +4,7 @@
 
 namespace RnoSoft.AstroCore.Links
 {
-    public readonly struct LinkValue
+    internal readonly struct LinkValue
     {
         private readonly int _offset;
         private readonly int _length;

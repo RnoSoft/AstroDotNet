@@ -163,7 +163,7 @@ namespace RnoSoft.AstroDLL
                 _buildInfo.Write(Constants.NewLineUTF8.Span);
                 _buildInfo.Flush();
 
-                LoadLinkResult result = Links.LoadLinks(LinkType.External, _websiteDatabaseDirectory, "", out Links? linksExternal);
+                LoadLinkResult result = Links.LoadLinks(LinkType.External, _websiteDatabaseDirectory, _site, out Links? linksExternal);
                 if (result != LoadLinkResult.OK)
                 {
                     message = Links.GetLoadLinksResultMessage(result);

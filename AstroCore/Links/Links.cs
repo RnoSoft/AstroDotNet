@@ -17,7 +17,7 @@ namespace RnoSoft.AstroCore.Links
     {
         OK = 0,
         LinkTypeInvalid,
-        LinkExternalDoesNotRequireASite,
+        LinkExternalSiteInvalid,
         LinkExternalFileDoesNotExist,
         LinkExternalFileTooLong,
         LinkInternalSiteInvalid,
@@ -49,8 +49,8 @@ namespace RnoSoft.AstroCore.Links
             {
                 case LoadLinkResult.LinkTypeInvalid:
                     return "The link type must be 'Internal' or 'External'";
-                case LoadLinkResult.LinkExternalDoesNotRequireASite:
-                    return "A site is not specified for external links";
+                case LoadLinkResult.LinkExternalSiteInvalid:
+                    return "The site must start with 'http://' or 'https://' for external links";
                 case LoadLinkResult.LinkExternalFileDoesNotExist:
                     return "The external link file does not exist, its path is 'links/external.txt' within the website database directory";
                 case LoadLinkResult.LinkExternalFileTooLong:
@@ -83,9 +83,9 @@ namespace RnoSoft.AstroCore.Links
                 {
                     case LinkType.External:
                         links = NullLinksExternal;
-                        if (site.Length > 0)
+                        if (!(site.StartsWith("https://") || site.StartsWith("http://")))
                         {
-                            return LoadLinkResult.LinkExternalDoesNotRequireASite;
+                            return LoadLinkResult.LinkExternalSiteInvalid;
                         }
                         path = Path.Combine(databaseDirectory, "links/external.txt");
                         if (!File.Exists(path))
@@ -130,11 +130,13 @@ namespace RnoSoft.AstroCore.Links
                 ReadOnlyMemory<byte> data = fd;
                 Dictionary<LinkKey, LinkValue> dict = new(128, new LinkComparer(data));
 
+                int c = 0;
                 int bo = 0;
                 ReadOnlySpan<byte> work;
                 ReadOnlySpan<byte> buff = data.Span;
                 for (; ;)
                 {
+                    c++;
                     int i = buff.IndexOf(Constants.NewLineUTF8.Span);
                     if (i >= 0)
                     {
@@ -177,22 +179,6 @@ namespace RnoSoft.AstroCore.Links
             }
         }
 
-        private ReadOnlySpan<byte> ValidateKey (ReadOnlySpan<byte> key)
-        {
-
-
-
-            return key;
-        }
-
-        private ReadOnlySpan<byte> ValidateValue(ReadOnlySpan<byte> value)
-        {
-
-
-
-            return value;
-        }
-
         #endregion
 
         #region Constructor
@@ -219,7 +205,26 @@ namespace RnoSoft.AstroCore.Links
 
         #region Properties
 
+        public override string ToString()
+        {
+            if (_type == LinkType.External)
+            {
+                return $"External links for '{_site}.";
+            }
+            else
+            {
+                return $"Internal links for '{_site}.";
+            }
+        }
+
+        public override int GetHashCode()
+        {
+            return ToString().GetHashCode();
+        }
+
         public string Site {  get { return _site; } }
+
+        public LinkType Type { get { return _type; } }
 
         #endregion
 
@@ -239,7 +244,7 @@ namespace RnoSoft.AstroCore.Links
 
         public string ListLinks()
         {
-            StringBuilder sb = new(1024);
+            StringBuilder sb = new(4096);
 
             if (_type == LinkType.External)
             {
@@ -247,7 +252,7 @@ namespace RnoSoft.AstroCore.Links
             }
             else
             {
-                sb.AppendLine("list.external.links.begin:");
+                sb.AppendLine("list.internal.links.begin:");
             }
 
             foreach (KeyValuePair<LinkKey, LinkValue> link in _links)
