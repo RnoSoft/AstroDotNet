@@ -9,6 +9,14 @@ namespace RnoSoft.AstroDLL
 {
     internal static partial class NApi
     {
+        // ---------------------------------------------------------------------------------------
+        // The  following methods are used for retrieving values sent to this DLL by Node and for
+        // setting values to returned to Node. The actual code for these methods is in the package
+        // Microscroft.JavaScript.NodeApi. This package must be included as a dependancy. This DLL
+        // uses version 0.9.47. This DLL can only be published if the .Net version is 10. The DLL
+        // fails to publish with .Net 11.
+        // ---------------------------------------------------------------------------------------
+
         [LibraryImport("node", EntryPoint = "napi_throw_error")]
         internal static partial napi_status ThrowError(nint env, byte* code, byte* msg);
 

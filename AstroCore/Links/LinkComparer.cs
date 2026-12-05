@@ -6,8 +6,12 @@ using System.Diagnostics.CodeAnalysis;
 
 namespace RnoSoft.AstroCore.Links
 {
-    internal class LinkComparer : IEqualityComparer<LinkKey>, IAlternateEqualityComparer<ReadOnlySpan<byte>, LinkKey>
+    internal sealed class LinkComparer : IEqualityComparer<LinkKey>, IAlternateEqualityComparer<ReadOnlySpan<byte>, LinkKey>
     {
+        // -------------------------------------------
+        // All code in this class must be thread safe.
+        // -------------------------------------------
+
         private readonly ReadOnlyMemory<byte> _data;
 
         public LinkComparer()

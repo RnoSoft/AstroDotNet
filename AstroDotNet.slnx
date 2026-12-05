@@ -1,4 +1,5 @@
 <Solution>
+  <Folder Name="/Solution Items/" />
   <Project Path="AstroCore/AstroCore.csproj" Id="98592726-2bc1-4a7d-9ba9-90c0e979a752" />
   <Project Path="AstroDll/AstroDll.csproj" />
   <Project Path="Test/Test.csproj" Id="ac510bd1-957d-46d9-bace-f10d33dd18ad" />

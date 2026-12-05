@@ -83,10 +83,6 @@ namespace RnoSoft.AstroCore.Links
                 {
                     case LinkType.External:
                         links = NullLinksExternal;
-                        if (!(site.StartsWith("https://") || site.StartsWith("http://")))
-                        {
-                            return LoadLinkResult.LinkExternalSiteInvalid;
-                        }
                         path = Path.Combine(databaseDirectory, "links/external.txt");
                         if (!File.Exists(path))
                         {
@@ -101,10 +97,6 @@ namespace RnoSoft.AstroCore.Links
 
                     case LinkType.Internal:
                         links = NullLinksInternal;
-                        if (!(site.StartsWith("https://") || site.StartsWith("http://")))
-                        {
-                            return LoadLinkResult.LinkInternalSiteInvalid;
-                        }
                         path = Path.Combine(databaseDirectory, "links/internal.txt");
                         if (!File.Exists(path))
                         {
