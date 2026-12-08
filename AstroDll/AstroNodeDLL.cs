@@ -406,32 +406,31 @@ namespace RnoSoft.AstroDLL
                     goto NapiParameterError;
                 }
 
-                // We only write buld information if we are in build mode.
-                if (_mode != Mode.Build)
+                if (_mode == Mode.Build)
                 {
-                    return 0;
+                    // We only write buld information if we are in build mode.
+                    // Some managed strings are created here, can live with this, this method is only called once for a build.
+                    string d = Path.Join(_directoryWebsiteDatabase, "BuildInfo", _site);
+                    if (!Directory.Exists(d))
+                    {
+                        Directory.CreateDirectory(d);
+                    }
+                    string f = Path.Join(d, "buildinfo.txt");
+                    _buildInfo = new FileStream(f, FileMode.Create, FileAccess.Write, FileShare.Read, 8192);
+                    _buildInfo.Write("build.start: "u8);
+                    _buildInfo.Write(Constants.UTF8Encoding.GetBytes(DateTime.Now.ToString("u")));
+                    _buildInfo.Write(Constants.NewLineUTF8.Span);
+                    _buildInfo.Write("directory.website.database: "u8);
+                    _buildInfo.Write(wdd);
+                    _buildInfo.Write(Constants.NewLineUTF8.Span);
+                    _buildInfo.Write("directory.log: "u8);
+                    _buildInfo.Write(ld);
+                    _buildInfo.Write(Constants.NewLineUTF8.Span);
+                    _buildInfo.Write("site: "u8);
+                    _buildInfo.Write(site);
+                    _buildInfo.Write(Constants.NewLineUTF8.Span);
                 }
 
-                // Some managed strings are created here, can live with this, this method is only called once for a build.
-                string d = Path.Join(_directoryWebsiteDatabase, "BuildInfo", _site);
-                if (!Directory.Exists(d))
-                {
-                    Directory.CreateDirectory(d);
-                }
-                string f = Path.Join(d, "buildinfo.txt");
-                _buildInfo = new FileStream(f, FileMode.Create, FileAccess.Write, FileShare.Read, 8192);
-                _buildInfo.Write("build.start: "u8);
-                _buildInfo.Write(Constants.UTF8Encoding.GetBytes(DateTime.Now.ToString("u")));
-                _buildInfo.Write(Constants.NewLineUTF8.Span);
-                _buildInfo.Write("directory.website.database: "u8);
-                _buildInfo.Write(wdd);
-                _buildInfo.Write(Constants.NewLineUTF8.Span);
-                _buildInfo.Write("directory.log: "u8);
-                _buildInfo.Write(ld);
-                _buildInfo.Write(Constants.NewLineUTF8.Span);
-                _buildInfo.Write("site: "u8);
-                _buildInfo.Write(site);
-                _buildInfo.Write(Constants.NewLineUTF8.Span);
                 return 0;
 
             NapiParameterError:
@@ -651,26 +650,24 @@ namespace RnoSoft.AstroDLL
 
                 ReadOnlySpan<byte> link = links.GetLink(name);
 
-                // We only write buld information if we are in build mode.
-                if (_mode != Mode.Build)
+                if (_mode == Mode.Build)
                 {
-                    return 0;
-                }
-
-                lock (_s_lock)
-                {
-                    if (type == LinkType.External)
+                    // We only write buld information if we are in build mode.
+                    lock (_s_lock)
                     {
-                        _buildInfo!.Write("link.external:"u8);
+                        if (type == LinkType.External)
+                        {
+                            _buildInfo!.Write("link.external:"u8);
+                        }
+                        else
+                        {
+                            _buildInfo!.Write("link.internal:"u8);
+                        }
+                        _buildInfo!.Write(name);
+                        _buildInfo.WriteByte((byte)',');
+                        _buildInfo.Write(slug);
+                        _buildInfo.Write(Constants.NewLineUTF8.Span);
                     }
-                    else
-                    {
-                        _buildInfo!.Write("link.internal:"u8);
-                    }
-                    _buildInfo!.Write(name);
-                    _buildInfo.WriteByte((byte)',');
-                    _buildInfo.Write(slug);
-                    _buildInfo.Write(Constants.NewLineUTF8.Span);
                 }
 
                 fixed (byte* p = link)
