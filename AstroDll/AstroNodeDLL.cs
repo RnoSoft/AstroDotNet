@@ -165,6 +165,7 @@ namespace RnoSoft.AstroDLL
                 {
                     return 0;
                 }
+                ReadOnlySpan<byte> mde = buf[0..bufUsed];
                 switch (bufUsed)
                 {
                     case 5 when MemoryExtensions.SequenceEqual(buf[0..bufUsed], "build"u8):
@@ -202,30 +203,20 @@ namespace RnoSoft.AstroDLL
                     goto NapiMessage;
                 }
 
-                //if (_mode == Mode.Build)
-                //{
-                //    // We only write buld information if we are in build mode.
-                //    // Some managed strings are created here, can live with this, this method is only called once for a build.
-                //    string d = Path.Join(_directoryWebsiteDatabase, "BuildInfo", _site);
-                //    if (!Directory.Exists(d))
-                //    {
-                //        Directory.CreateDirectory(d);
-                //    }
-                //    string f = Path.Join(d, "buildinfo.txt");
-                //    _buildInfo = new FileStream(f, FileMode.Create, FileAccess.Write, FileShare.Read, 8192);
-                //    _buildInfo.Write("build.start: "u8);
-                //    _buildInfo.Write(Constants.UTF8Encoding.GetBytes(DateTime.Now.ToString("u")));
-                //    _buildInfo.Write(Constants.NewLineUTF8.Span);
-                //    _buildInfo.Write("directory.website.database: "u8);
-                //    _buildInfo.Write(wdd);
-                //    _buildInfo.Write(Constants.NewLineUTF8.Span);
-                //    _buildInfo.Write("directory.log: "u8);
-                //    _buildInfo.Write(ld);
-                //    _buildInfo.Write(Constants.NewLineUTF8.Span);
-                //    _buildInfo.Write("site: "u8);
-                //    _buildInfo.Write(site);
-                //    _buildInfo.Write(Constants.NewLineUTF8.Span);
-                //}
+                if (_mode == Mode.Build)
+                {
+                    // We only write buld information if we are in build mode.
+                    string d = Path.Join(_directoryWebsiteDatabase, "BuildInfo", _site);
+                    if (!Directory.Exists(d))
+                    {
+                        Directory.CreateDirectory(d);
+                    }
+                    string f = Path.Join(d, "buildinfo.txt");
+                    _buildInfo = new FileStream(f, FileMode.Create, FileAccess.Write, FileShare.Read, 8192);
+                    _buildInfo.Write("build.start: "u8);
+                    _buildInfo.Write(Constants.UTF8Encoding.GetBytes(DateTime.Now.ToString("u")));
+                    _buildInfo.Write(Constants.NewLineUTF8.Span);
+                }
 
                 return 0;
                 // DO NOT CONTINUE UNLESS WE HAVE AN ERROR.
@@ -264,16 +255,15 @@ namespace RnoSoft.AstroDLL
             try
             {
                 // We only write buld information if we are in build mode.
-                //if (_mode == Mode.Build)
-                //{
-                //    _buildInfo!.Write("build.end: "u8);
-                //    _buildInfo.Write(Constants.UTF8Encoding.GetBytes(DateTime.Now.ToString("u")));
-                //    _buildInfo.Write(Constants.NewLineUTF8.Span);
-                //    _buildInfo.Flush();
-                //    _buildInfo.Close();
-                //    _buildInfo = null;
-                //    return 0;
-                //}
+                if (_mode == Mode.Build)
+                {
+                    _buildInfo!.Write("build.end: "u8);
+                    _buildInfo.Write(Constants.UTF8Encoding.GetBytes(DateTime.Now.ToString("u")));
+                    _buildInfo.Write(Constants.NewLineUTF8.Span);
+                    _buildInfo.Flush();
+                    _buildInfo.Close();
+                    _buildInfo = null;
+                }
 
                 _mode = Mode.Unknown;
                 _directoryWebsiteDatabase = "";
@@ -281,12 +271,7 @@ namespace RnoSoft.AstroDLL
                 _site = "";
                 _linksExternal = Links.NullLinksInternal;
                 _linksInternal = Links.NullLinksInternal;
-                if (_buildInfo is not null)
-                {
-                    _buildInfo.Flush();
-                    _buildInfo.Dispose();
-                }
-                return 0;
+                 return 0;
             }
 
             catch (Exception ex)
@@ -303,71 +288,35 @@ namespace RnoSoft.AstroDLL
         [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
         private static unsafe nint BuildInfoWrite(nint env, nint info)
         {
-            byte[]? rented = null;
+            const int ParamCount = 1;
 
             try
             {
-                // We only write buld information if we are in build mode. Pointless continuing if
-                // we are not in build mode.
-
+                // We only write buld information if we are in build mode. 
                 if (_mode != Mode.Build)
                 {
                     return 0;
                 }
 
-                int pi = -1;
-                napi_status status;
-                string message;
-                nuint argc = (nuint)(1);
-                nint* argv = stackalloc nint[1];
-
-                status = NApi.GetCallbackInfo(env, info, &argc, argv, null, null);
-                if (status != napi_status.napi_ok)
+                Span<nint> parameterInfo = stackalloc nint[ParamCount];
+                if (!GetParameterInfo(env, info, "End", ParamCount, parameterInfo))
                 {
-                    message = "AstroDll BuildInfoWrite(..): unexpected napi_status calling 'NApi.GetCallbackInfo'";
-                    goto NapiParameterError;
-                }
-                if ((int)argc != 1)
-                {
-                    message = "AstroDll BuildInfoWrite(..): expecting one argument, the message to write";
-                    goto NapiParameterError;
+                    return 0;
                 }
 
-                status = NApi.GetValueStringUtf8(env, argv[0], null, 0, out nuint m);
-                if (status != napi_status.napi_ok)
+                Span<byte> buf = stackalloc byte[512];
+                if (!GetParamAsUTF8(env, parameterInfo[0], "End(InfoText)", buf, out int bufUsed))
                 {
-                    pi = 1;
-                    message = "AstroDll BuildInfoWrite(..): unexpected napi_status status getting the length of a parameter";
-                    goto NapiParameterError;
-                }
-
-                int i = (int)m;
-                int j = i + 1;
-                m++;
-                Span<byte> buf = m <= 512 ? stackalloc byte[j] : (rented = ArrayPool<byte>.Shared.Rent(j));
-
-                fixed (byte* p = buf)
-                {
-                    status = NApi.GetValueStringUtf8(env, argv[0], p, m, out _);
-                    if (status != napi_status.napi_ok)
-                    {
-                        pi = 1;
-                        message = "AstroDll BuildInfoWrite(..): unexpected napi_status status getting the message to write";
-                        goto NapiParameterError;
-                    }
+                    return 0;
                 }
 
                 lock (_s_lock)
                 {
                     // This must be thread safe.
-                    _buildInfo!.Write(buf[..i]);
+                    _buildInfo!.Write(buf[0..(bufUsed - 1)]);
                     _buildInfo.Write(Constants.NewLineUTF8.Span);
                 }
 
-                return 0;
-
-            NapiParameterError:
-                ThrowErrorBackToNode(env, $"{message}; napi_status = {status}; parameter_index = {pi}.");
                 return 0;
             }
 
@@ -375,14 +324,6 @@ namespace RnoSoft.AstroDLL
             {
                 ThrowExceptionBackToNode(env, ex, "BuildInfoWrite");
                 return 0;
-            }
-
-            finally
-            {
-                if (rented is not null)
-                {
-                    ArrayPool<byte>.Shared.Return(rented);
-                }
             }
         }
 
@@ -393,120 +334,112 @@ namespace RnoSoft.AstroDLL
         [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
         private static nint GetExternalLink(nint env, nint info)
         {
-            return GetLink(env, info, LinkType.External, _linksExternal, "GetExternalLink");
-        }
-
-        [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-        private static nint GetInternalLink(nint env, nint info)
-        {
-            return GetLink(env, info, LinkType.Internal, _linksInternal, "GetInternalLink");
-        }
-        private static unsafe nint GetLink(nint env, nint info, LinkType type, Links links, string method)
-        {
-            byte[]? rented = null;
-
             try
             {
-                napi_status status;
-                int paramCount = 2;
-                nint* argv = stackalloc nint[paramCount];
-                Span<nuint> paramLengths = stackalloc nuint[paramCount];
-                string message;
+                const int ParamCount = 2;
 
-                status = GetParameterInfoBufferContainsManyParam(paramCount, env, info, argv, paramLengths, out nuint bufLength);
-                if (status != napi_status.napi_ok)
+                Span<nint> parameterInfo = stackalloc nint[ParamCount];
+                if (!GetParameterInfo(env, info, "GetExternalLink", ParamCount, parameterInfo))
                 {
-                    message = "AstroDll Start(..): unexpected napi_status calling 'GetParameterInfoBufferContainsOneParam(...)'";
-                    goto NapiParameterError;
+                    return 0;
                 }
-                int l = (int)bufLength;
-                Span<byte> buf = bufLength <= 512 ? stackalloc byte[l] : (rented = ArrayPool<byte>.Shared.Rent(l));
 
-                nuint m = paramLengths[0];
-                int i = (int)m;
-                Span<byte> name = buf[0..i];
-                buf = buf[i..];
-                fixed (byte* p = name)
+                Span<byte> buf = stackalloc byte[512];
+                if (!GetParamAsUTF8(env, parameterInfo[0], "GetExternalLink(Name)", buf, out int bufUsed))
                 {
-                    status = NApi.GetValueStringUtf8(env, argv[0], p, m, out _);
-                    if (status != napi_status.napi_ok)
-                    {
-                        message = "AstroDll GetLink(..): unexpected napi_status status getting the link name";
-                        goto NapiParameterError;
-                    }
+                    return 0;
                 }
-                name = name[0..(i - 1)];
+                ReadOnlySpan<byte> name = buf[0..bufUsed];
 
-                m = paramLengths[1];
-                i = (int)m;
-                Span<byte> slug = buf[0..i];
-                buf = buf[i..];
-                fixed (byte* p = slug)
+                buf = buf[bufUsed..];
+                if (!GetParamAsUTF8(env, parameterInfo[1], "GetExternalLink(Slug)", buf, out bufUsed))
                 {
-                    status = NApi.GetValueStringUtf8(env, argv[1], p, m, out _);
-                    if (status != napi_status.napi_ok)
-                    {
-                        message = "AstroDll GetLink(..): unexpected napi_status status getting the slug";
-                        goto NapiParameterError;
-                    }
+                    return 0;
                 }
-                slug = slug[0..(i - 1)];
+                ReadOnlySpan<byte> slug = buf[0..bufUsed];
 
-                ReadOnlySpan<byte> link = links.GetLink(name);
-
+                ReadOnlySpan<byte> link = _linksExternal.GetLink(name);
                 if (_mode == Mode.Build)
                 {
                     // We only write buld information if we are in build mode.
                     lock (_s_lock)
                     {
-                        if (type == LinkType.External)
-                        {
-                            _buildInfo!.Write("link.external:"u8);
-                        }
-                        else
-                        {
-                            _buildInfo!.Write("link.internal:"u8);
-                        }
-                        _buildInfo!.Write(name);
+                        _buildInfo!.Write("link.external:"u8);
+                        _buildInfo.Write(name);
                         _buildInfo.WriteByte((byte)',');
                         _buildInfo.Write(slug);
                         _buildInfo.Write(Constants.NewLineUTF8.Span);
                     }
                 }
 
-                fixed (byte* p = link)
+                if (!SetReturnUTF8(env, link, out nint result))
                 {
-                    status = NApi.CreateStringUtf8(env, p, (nuint)link.Length, out nint result);
-                    if (status != napi_status.napi_ok)
-                    {
-                        message = "AstroDll GetLink(..): unexpected napi_status setting the return value";
-                        goto NapiParameterError;
-                    }
-                    return result;
+                    return 0;
                 }
-
-
-            NapiParameterError:
-                ThrowErrorBackToNode(env, $"{message}; link type = {type}; napi_status = {status}.");
-                return 0;
+                return result;
             }
 
             catch (Exception ex)
             {
-                ThrowExceptionBackToNode(env, ex, method);
+                ThrowExceptionBackToNode(env, ex, "GetExternalLink");
                 return 0;
-            }
-
-            finally
-            {
-                if (rented is not null)
-                {
-                    ArrayPool<byte>.Shared.Return(rented);
-                }
             }
         }
 
+        [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+        private static nint GetInternalLink(nint env, nint info)
+        {
+            try
+            {
+                const int ParamCount = 2;
 
+                Span<nint> parameterInfo = stackalloc nint[ParamCount];
+                if (!GetParameterInfo(env, info, "GetInternalLink", ParamCount, parameterInfo))
+                {
+                    return 0;
+                }
+
+                Span<byte> buf = stackalloc byte[512];
+                if (!GetParamAsUTF8(env, parameterInfo[0], "GetInternalLink(Name)", buf, out int bufUsed))
+                {
+                    return 0;
+                }
+                ReadOnlySpan<byte> name = buf[..bufUsed];
+
+                buf = buf[bufUsed..];
+                if (!GetParamAsUTF8(env, parameterInfo[1], "GetInternalLink(Slug)", buf, out bufUsed))
+                {
+                    return 0;
+                }
+                ReadOnlySpan<byte> slug = buf[..bufUsed];
+
+                ReadOnlySpan<byte> link = _linksInternal.GetLink(name);
+                if (_mode == Mode.Build)
+                {
+                    // We only write buld information if we are in build mode.
+                    lock (_s_lock)
+                    {
+                        _buildInfo!.Write("link.internal:"u8);
+                        _buildInfo.Write(name);
+                        _buildInfo.WriteByte((byte)',');
+                        _buildInfo.Write(slug);
+                        _buildInfo.Write(Constants.NewLineUTF8.Span);
+                    }
+                }
+
+                if (!SetReturnUTF8(env, link, out nint result))
+                {
+                    return 0;
+                }
+                return result;
+            }
+
+            catch (Exception ex)
+            {
+                ThrowExceptionBackToNode(env, ex, "GetInternalLink");
+                return 0;
+            }
+        }
 
         #endregion
 
@@ -749,7 +682,7 @@ namespace RnoSoft.AstroDLL
                 return false;
             }
 
-            // The returned UTF8 must not contain the traiing zero.
+            // The returned UTF8 must not contain the trailing zero.
             bufferUsed = stringLen;
             return true;
         }
@@ -766,103 +699,34 @@ namespace RnoSoft.AstroDLL
             return true;
         }
 
+        // -----------------------------------------------------------------------
 
-
-
-
-
-
-
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        private static unsafe napi_status GetParameterInfoBufferContainsOneParam(nint env, nint info, int paramCount, Span<nuint> paramLengths, out nuint bufLength)
+        private static bool SetReturnUTF8(nint env, ReadOnlySpan<byte> returnValue, out nint result)
         {
-            // -------------------------------------------------------------------------------------------
-            // After a lot of thought I decided to aggressivly inline this method to make the Node methods 
-            // as efficient as possible. Hopefully they can now make better use of available registers.
-            // Remember, this code is compiled ahead of time (AOT).
-            // -------------------------------------------------------------------------------------------
+            napi_status status;
 
-            nuint argc = (nuint)paramCount;
-            nint* argv = stackalloc nint[paramCount];
+            unsafe
+            {
+                fixed (byte* p = returnValue)
+                {
+                    status = NApi.CreateStringUtf8(env, p, (nuint)returnValue.Length, out result);
+                }
+            }
 
-            bufLength = 0;
-            napi_status status = NApi.GetCallbackInfo(env, info, &argc, argv, null, null);
             if (status != napi_status.napi_ok)
             {
-                return status;
+                ThrowErrorBackToNode(env, $"Unexpected napi-status the return value to a UTF8 string: {status}.");
+                return false;
             }
-            if ((int)argc != paramCount)
-            {
-                throw new Exception($"The number of parameters is not as expected, expecting {paramCount}.");
-            }
-
-            for (int i = 0; i < paramCount; i++)
-            {
-                status = NApi.GetValueStringUtf8(env, argv[i], null, 0, out nuint len);
-                if (status != napi_status.napi_ok)
-                {
-                    return status;
-                }
-                paramLengths[i] = len;
-                if (len > bufLength)
-                {
-                    bufLength = len;
-                }
-            }
-
-            return napi_status.napi_ok;
+            return true;
         }
 
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        private static unsafe napi_status GetParameterInfoBufferContainsManyParam(int paramCount, nint env, nint info, nint* argv, Span<nuint> paramLengths, out nuint bufLength)
-        {
-            // -------------------------------------------------------------------------------------------
-            // After a lot of thought I decided to aggressivly inline this method to make the Node methods 
-            // as efficient as possible. Hopefully they can now make better use of available registers.
-            // Remember, this code is compiled ahead of time (AOT).
-            // -------------------------------------------------------------------------------------------
-
-            nuint argc = (nuint)paramCount;
-
-            bufLength = 0;
-            napi_status status = NApi.GetCallbackInfo(env, info, &argc, argv, null, null);
-            if (status != napi_status.napi_ok)
-            {
-                return status;
-            }
-            if ((int)argc != paramCount)
-            {
-                throw new Exception("The number of parameters is not as expected.");
-            }
-
-            bufLength = 0;
-            for (int i = 0; i < paramCount; i++)
-            {
-                status = NApi.GetValueStringUtf8(env, argv[i], null, 0, out nuint len);
-                if (status != napi_status.napi_ok)
-                {
-                    return status;
-                }
-                len++;  // includes trailing zero.
-                paramLengths[i] = len;
-                bufLength += len;
-            }
-
-            return napi_status.napi_ok;
-        }
-
+        // -----------------------------------------------------------------------
         private static readonly SearchValues<byte> _s_ControlCharacters = SearchValues.Create(
                         "\u0000\u0001\u0002\u0003\u0004\u0005\u0006\u0007\u0008\u0009\u000A\u000B\u000C\u000D\u000E\u000F\u0010\u0011\u0012\u0013\u0014\u0015\u0016\u0017\u0018\u0019\u001A\u001B\u001C\u001D\u001E\u001F"u8);
 
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        private static ReadOnlySpan<byte> CheckControlCharsAndTrim(ReadOnlySpan<byte> buff)
+        private static ReadOnlySpan<byte> CheckForControlCharsAndTrim(ReadOnlySpan<byte> buff)
         {
-            // -------------------------------------------------------------------------------------------
-            // After a lot of thought I decided to aggressivly inline this method to make the Node methods 
-            // as efficient as possible. Hopefully they can now make better use of available registers.
-            // Remember, this code is compiled ahead of time (AOT).
-            // -------------------------------------------------------------------------------------------
-
             // Returns a zero length span if buff contains control characters or the value is all spaces.
             int ind = MemoryExtensions.IndexOfAny(buff, _s_ControlCharacters);
             if (ind >= 0)

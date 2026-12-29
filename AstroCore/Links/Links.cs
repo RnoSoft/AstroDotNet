@@ -62,7 +62,7 @@ namespace RnoSoft.AstroCore.Links
                 case LoadLinkResult.LinkInternalFileTooLong:
                     return "The internal link file length must not have a length greater than 100,000 bytes.";
                 case LoadLinkResult.LinkDefinitionInvalid:
-                    return "Link definitions are one per line; the name is seperated from the link by a semicolon; both values must contain at least one non-space character.";
+                    return "Link definitions are one per line; the name is separated from the link by a semicolon; both values must contain at least one non-space character.";
                 default:
                     return $"The load links result enumerator is invalid or not implemented: {result}";
             }
@@ -251,9 +251,13 @@ namespace RnoSoft.AstroCore.Links
             {
                 string k = Constants.UTF8Encoding.GetString(link.Key.GetLinkKey(_data));
                 string v = Constants.UTF8Encoding.GetString(link.Value.GetLinkValue(_data));
+                sb.Append('\'');
                 sb.Append(k);
+                sb.Append('\'');
                 sb.Append('=');
+                sb.Append('\'');
                 sb.Append(v);
+                sb.Append('\'');
                 sb.AppendLine();
             }
 
