@@ -3,6 +3,7 @@
 // --------------------------------------------
 
 using RnoSoft.AstroCore;
+using RnoSoft.AstroCore.BuildInfo;
 using RnoSoft.AstroCore.Links;
 using RnoSoft.AstroCore.Logging;
 using System.Buffers;
@@ -10,6 +11,7 @@ using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Xml.Linq;
 using static Microsoft.JavaScript.NodeApi.Runtime.JSRuntime;
 
 namespace RnoSoft.AstroDLL
@@ -115,7 +117,6 @@ namespace RnoSoft.AstroDLL
         private static string _site = "";
         private static Links _linksExternal = Links.NullLinksExternal;
         private static Links _linksInternal = Links.NullLinksInternal;
-        private static FileStream? _buildInfo = null;
 
         #region Node Method: Start
 
@@ -162,7 +163,7 @@ namespace RnoSoft.AstroDLL
                 ReadOnlySpan<byte> drl = buf[0..used];
                 buf = buf[used..];
                 _directoryLogs = Constants.UTF8Encoding.GetString(drl);
-                message = Logger.CreateLogDirectory(DateTime.Now, _directoryLogs);
+                message = Logger.Setup(DateTime.Now, _directoryLogs);
                 if (message.Length > 0)
                 {
                     goto NapiMessage;
@@ -219,27 +220,15 @@ namespace RnoSoft.AstroDLL
                 if (_mode == Mode.Build)
                 {
                     // We only write build information if we are in build mode.
-                    string d = Path.Join(_directoryWebsiteDatabase, "BuildInfo", _site);
-                    if (!Directory.Exists(d))
+                    message = BuildInfo.Setup(_directoryWebsiteDatabase, _site);
+                    if (message.Length > 0)
                     {
-                        Directory.CreateDirectory(d);
+                        goto NapiMessage;
                     }
-                    _buildInfo = new FileStream(Path.Join(d, "buildinfo.txt"), FileMode.Create, FileAccess.Write, FileShare.Read, 8192);
-                    _buildInfo.Write("build.start: "u8);
-                    _buildInfo.Write(Constants.UTF8Encoding.GetBytes(DateTime.Now.ToString("dd/MM/yyyy HH:mm:ss.fffffff")));
-                    _buildInfo.Write(Constants.NewLineUTF8.Span);
-                    _buildInfo.Write("mode: "u8);
-                    _buildInfo.Write(mde);
-                    _buildInfo.Write(Constants.NewLineUTF8.Span);
-                    _buildInfo.Write("dir.website.database: "u8);
-                    _buildInfo.Write(drd);
-                    _buildInfo.Write(Constants.NewLineUTF8.Span);
-                    _buildInfo.Write("dir.logs: "u8);
-                    _buildInfo.Write(drl);
-                    _buildInfo.Write(Constants.NewLineUTF8.Span);
-                    _buildInfo.Write("site: "u8);
-                    _buildInfo.Write(ste);
-                    _buildInfo.Write(Constants.NewLineUTF8.Span);
+                    BuildInfo.WriteInfo("mode"u8, mde);
+                    BuildInfo.WriteInfo("dir.website.database"u8, drd);
+                    BuildInfo.WriteInfo("dir.logs"u8, drl);
+                    BuildInfo.WriteInfo("site"u8, ste);
                 }
 
                 return 0;
@@ -269,11 +258,8 @@ namespace RnoSoft.AstroDLL
             _site = "";
             _linksExternal = Links.NullLinksInternal;
             _linksInternal = Links.NullLinksInternal;
-            if(_buildInfo is not null)
-            {
-                _buildInfo.Flush();
-                _buildInfo.Dispose();
-            }
+            BuildInfo.Dispose();
+            Logger.Dispose();
             return 0;
         }
 
@@ -288,14 +274,10 @@ namespace RnoSoft.AstroDLL
             {
                 if (_mode == Mode.Build)
                 {
-                    // We only write buld information if we are in build mode.
-                    _buildInfo!.Write("build.end: "u8);
-                    _buildInfo.Write(Constants.UTF8Encoding.GetBytes(DateTime.Now.ToString("dd/MM/yyyy HH:mm:ss.fffffff")));
-                    _buildInfo.Write(Constants.NewLineUTF8.Span);
-                    _buildInfo.Flush();
-                    _buildInfo.Close();
-                    _buildInfo = null;
+                    BuildInfo.Dispose();
                 }
+
+                Logger.Dispose();
 
                 _mode = Mode.Unknown;
                 _directoryWebsiteDatabase = "";
@@ -348,11 +330,9 @@ namespace RnoSoft.AstroDLL
                     return 0;
                 }
 
-                lock (_s_lock)
+                if (_mode == Mode.Build)
                 {
-                    // This must be thread safe.
-                    _buildInfo!.Write(buf[0..used]);
-                    _buildInfo.Write(Constants.NewLineUTF8.Span);
+                    BuildInfo.WriteInfo(buf[0..used]);
                 }
 
                 return 0;
@@ -414,15 +394,7 @@ namespace RnoSoft.AstroDLL
                 ReadOnlySpan<byte> link = _linksExternal.GetLink(name);
                 if (_mode == Mode.Build)
                 {
-                    // We only write buld information if we are in build mode.
-                    lock (_s_lock)
-                    {
-                        _buildInfo!.Write("link.external:"u8);
-                        _buildInfo.Write(name);
-                        _buildInfo.WriteByte((byte)',');
-                        _buildInfo.Write(slug);
-                        _buildInfo.Write(Constants.NewLineUTF8.Span);
-                    }
+                    BuildInfo.WriteInfo("link.external"u8, name, slug);
                 }
 
                 if (!SetReturnUTF8(env, link, out nint result))
@@ -488,15 +460,7 @@ namespace RnoSoft.AstroDLL
                 ReadOnlySpan<byte> link = _linksInternal.GetLink(name);
                 if (_mode == Mode.Build)
                 {
-                    // We only write buld information if we are in build mode.
-                    lock (_s_lock)
-                    {
-                        _buildInfo!.Write("link.internal:"u8);
-                        _buildInfo.Write(name);
-                        _buildInfo.WriteByte((byte)',');
-                        _buildInfo.Write(slug);
-                        _buildInfo.Write(Constants.NewLineUTF8.Span);
-                    }
+                    BuildInfo.WriteInfo("link.internal"u8, name, slug);
                 }
 
                 if (!SetReturnUTF8(env, link, out nint result))

@@ -22,18 +22,27 @@ namespace RnoSoft.AstroCore.Logging
         // method is called. At present log messages are written to the log file and the file is
         // immediately flushed to make sure they are not lost if the processs aborts. There are other
         // ways to do this that are much more efficient. For now we are assuming not many errors occur.
+        // Once a node method has been written and properly tested, it should not throw unexpected
+        // exceptions.
         //
-        // The method CreateLogDirectory must to be called in the start node method to make sure the
-        // log directory is a valid directory path. Invalid log directory errors cannot be logged to a
-        // log file, a log file cannot be created.
+        // The 'Setup' method must be called in the start node method to make sure the log directory
+        // is a valid directory path. Invalid log directory errors cannot be logged to a log file, a
+        // log file cannot be created.
+        //
+        // The 'Dispose' method must be called in the end node method to close the log file if it's
+        // been opened.
         //
         // The logging code creates directories and files within the log directory. These directories 
         // will always be valid as they are specified in this code.
         //
-        // When the end node method is called the log is disposed of by a call to dispose.
-        //
         // For now, if we have an error while logging, it gets ignored. The error deatils are always
         // passed back to node.
+        //
+        // I guess this should have been a class, it just got written this way, there is only one
+        // log for all node methods. The idea is that only node methods can catch and log unexpected
+        // errors. It is impossible to have a dispose method on the node methods class. Calls to the
+        // 'End' node method are done from astro code, there is no guarantee it will be called. If 
+        // not called, there is no cleardown.
         // --------------------------------------------------------------------------------------------
 
         private readonly static Lock _lock = new();
@@ -44,24 +53,20 @@ namespace RnoSoft.AstroCore.Logging
 
 
 
-        public static void CreateLogDirectory(DateTime astroStartTime)
+        public static void Setup(DateTime astroStartTime)
         {
-            CreateLogDirectory(astroStartTime, _logDirectory);
+            Setup(astroStartTime, _logDirectory);
         }
         
-        public static string CreateLogDirectory(DateTime astroStartTime, string logDirectory)
+        public static string Setup(DateTime astroStartTime, string logDirectory)
         {
-            // Until this method is called we do not have an error log. If this methods works
-            // an empty message is returned. Otherwise, an error message is returned, that
-            // can be thrown back to node.
-
             try
             {
                 lock (_lock)
                 {
                     if (_logger is not null)
                     {
-                        return "The log directory cannot be created, a log file has been created.";
+                        return "The log directory cannot be created, a log file has been opened.";
                     }
 
                     // Create the log directory to make sure it is valid
@@ -79,6 +84,7 @@ namespace RnoSoft.AstroCore.Logging
             
             catch (Exception exc)
             {
+                _logAvailable = false;
                 return $"Unexpected error creating the log directory '{logDirectory}'.{Environment.NewLine}{exc.Message}";
             }
         }
@@ -89,15 +95,15 @@ namespace RnoSoft.AstroCore.Logging
         {
             lock (_lock)
             {
+                _logAvailable = false;
                 _logDirectory = @"c:/Temp/Astro.Logs";
+                _astroStartTime = DateTime.MinValue;             
                 if (_logger is not null)
                 {
                     _logger.Flush();
                     _logger.Dispose();
                     _logger = null;
                 }
-                _astroStartTime = DateTime.MinValue;
-                _logAvailable = false;
             }
         }
 
@@ -131,10 +137,9 @@ namespace RnoSoft.AstroCore.Logging
 
         public static string LogException (Exception exception, string method, string info = "")
         {
-            // This method is only called from node methods. Unexpected errors logging the 
-            // error info are ignored. We return a message that can be thrown back to node
-            // as an error. This method can be called before the log is initialised in order
-            // to get the message to be returned to node.
+            // This method is only called from node methods. We return a message that can be
+            // thrown back to node as an error. This method can be called before the log is
+            // initialised in order to get the message to be returned to node.
 
             string when = DateTime.Now.ToString("dd/MMM/yyyy HH:mm:ss");
             StringBuilder sb = new(2048);
@@ -148,6 +153,13 @@ namespace RnoSoft.AstroCore.Logging
                     sb.Append(when);
                     sb.Append("; ");
                     sb.Append(method);
+
+                    if (info.Length > 0)
+                    {
+                        sb.Append("; Info: '");
+                        sb.Append(info);
+                        sb.Append('\'');
+                    }
 
                     if (exception is AggregateException aggExc)
                     {
@@ -173,7 +185,6 @@ namespace RnoSoft.AstroCore.Logging
                         AddException(sb, exception);
                     }
 
-                    byte[] message = Constants.UTF8Encoding.GetBytes(sb.ToString());
                     LogMessage(Constants.UTF8Encoding.GetBytes(sb.ToString()));
                     sb.Clear();
                 }
