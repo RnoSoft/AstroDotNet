@@ -130,13 +130,12 @@ namespace RnoSoft.AstroDLL
             //      Log Directory                   The directory does not need to exist.
             //      Site                            For example: retirednotout.uk. or astro.retirednotout.uk.
             //
-            // None of these parameters can be more than 512 UTF8 bytes long.
-            //
             // When this method is called, error logging is not available until the loggers CreateLogDirectory
             // method is succesfully called. 
             // ------------------------------------------------------------------------------------------------
 
             const int ParamCount = 4;
+            byte[]? rented = null;
 
             try
             {
@@ -148,30 +147,39 @@ namespace RnoSoft.AstroDLL
                     return 0;
                 }
 
-                Span<byte> buf = stackalloc byte[512];
-
-                // Create the log directory first so that we are able to log unhandled exceptions.
-                if (!GetParamAsString(env, parameterInfo[2], "Start(DirectoryLogs)", buf, out _directoryLogs))
+                if (!GetTotalStringParamLength(env, "Start", out int totalLen, parameterInfo[0], parameterInfo[1], parameterInfo[2], parameterInfo[3]))
                 {
                     return 0;
                 }
+
+                Span<byte> buf = totalLen <= 512 ? stackalloc byte[totalLen] : (rented = ArrayPool<byte>.Shared.Rent(totalLen));
+
+                // Create the log directory first so that we are able to log unhandled exceptions.
+                if (!GetParamAsUTF8(env, parameterInfo[2], "Start(DirectoryLogs)", buf, out int used))
+                {
+                    return 0;
+                }
+                ReadOnlySpan<byte> drl = buf[0..used];
+                buf = buf[used..];
+                _directoryLogs = Constants.UTF8Encoding.GetString(drl);
                 message = Logger.CreateLogDirectory(DateTime.Now, _directoryLogs);
                 if (message.Length > 0)
                 {
                     goto NapiMessage;
                 }
 
-                if (!GetParamAsUTF8(env, parameterInfo[0], "Start(Mode)", buf, out int bufUsed))
+                if (!GetParamAsUTF8(env, parameterInfo[0], "Start(Mode)", buf, out used))
                 {
                     return 0;
                 }
-                ReadOnlySpan<byte> mde = buf[0..bufUsed];
-                switch (bufUsed)
+                ReadOnlySpan<byte> mde = buf[0..used];
+                buf = buf[used..];
+                switch (mde.Length)
                 {
-                    case 5 when MemoryExtensions.SequenceEqual(buf[0..bufUsed], "build"u8):
+                    case 5 when MemoryExtensions.SequenceEqual(mde, "build"u8):
                         _mode = Mode.Build;
                         break;
-                    case 6 when MemoryExtensions.SequenceEqual(buf[0..bufUsed], "server"u8):
+                    case 6 when MemoryExtensions.SequenceEqual(mde, "server"u8):
                         _mode = Mode.Server;
                         break;
                     default:
@@ -179,15 +187,20 @@ namespace RnoSoft.AstroDLL
                         goto NapiMessage;
                 }
 
-                if (!GetParamAsString(env, parameterInfo[1], "Start(DirectoryWebsiteDatabase)", buf, out _directoryWebsiteDatabase))
+                if (!GetParamAsUTF8(env, parameterInfo[1], "Start(DirectoryWebsiteDatabase)", buf, out used))
                 {
                     return 0;
                 }
+                ReadOnlySpan<byte> drd = buf[0..used];
+                buf = buf[used..];
+                _directoryWebsiteDatabase = Constants.UTF8Encoding.GetString(drd);
 
-                if (!GetParamAsString(env, parameterInfo[3], "Start(Site)", buf, out _site))
+                if (!GetParamAsUTF8(env, parameterInfo[3], "Start(Site)", buf, out used))
                 {
                     return 0;
                 }
+                ReadOnlySpan<byte> ste = buf[0..used];
+                _site = Constants.UTF8Encoding.GetString(ste);
 
                 LoadLinkResult result = Links.LoadLinks(LinkType.External, _directoryWebsiteDatabase, _site, out _linksExternal);
                 if (result != LoadLinkResult.OK)
@@ -205,16 +218,27 @@ namespace RnoSoft.AstroDLL
 
                 if (_mode == Mode.Build)
                 {
-                    // We only write buld information if we are in build mode.
+                    // We only write build information if we are in build mode.
                     string d = Path.Join(_directoryWebsiteDatabase, "BuildInfo", _site);
                     if (!Directory.Exists(d))
                     {
                         Directory.CreateDirectory(d);
                     }
-                    string f = Path.Join(d, "buildinfo.txt");
-                    _buildInfo = new FileStream(f, FileMode.Create, FileAccess.Write, FileShare.Read, 8192);
+                    _buildInfo = new FileStream(Path.Join(d, "buildinfo.txt"), FileMode.Create, FileAccess.Write, FileShare.Read, 8192);
                     _buildInfo.Write("build.start: "u8);
-                    _buildInfo.Write(Constants.UTF8Encoding.GetBytes(DateTime.Now.ToString("u")));
+                    _buildInfo.Write(Constants.UTF8Encoding.GetBytes(DateTime.Now.ToString("dd/MM/yyyy HH:mm:ss.fffffff")));
+                    _buildInfo.Write(Constants.NewLineUTF8.Span);
+                    _buildInfo.Write("mode: "u8);
+                    _buildInfo.Write(mde);
+                    _buildInfo.Write(Constants.NewLineUTF8.Span);
+                    _buildInfo.Write("dir.website.database: "u8);
+                    _buildInfo.Write(drd);
+                    _buildInfo.Write(Constants.NewLineUTF8.Span);
+                    _buildInfo.Write("dir.logs: "u8);
+                    _buildInfo.Write(drl);
+                    _buildInfo.Write(Constants.NewLineUTF8.Span);
+                    _buildInfo.Write("site: "u8);
+                    _buildInfo.Write(ste);
                     _buildInfo.Write(Constants.NewLineUTF8.Span);
                 }
 
@@ -228,6 +252,14 @@ namespace RnoSoft.AstroDLL
             catch (Exception exc)
             {
                 ThrowExceptionBackToNode(env, exc, "Start");
+            }
+
+            finally
+            {
+                if (rented is not null)
+                {
+                    ArrayPool<byte>.Shared.Return(rented);
+                }
             }
 
             // We only arrive here if there was an error, reset the state.
@@ -254,11 +286,11 @@ namespace RnoSoft.AstroDLL
         {
             try
             {
-                // We only write buld information if we are in build mode.
                 if (_mode == Mode.Build)
                 {
+                    // We only write buld information if we are in build mode.
                     _buildInfo!.Write("build.end: "u8);
-                    _buildInfo.Write(Constants.UTF8Encoding.GetBytes(DateTime.Now.ToString("u")));
+                    _buildInfo.Write(Constants.UTF8Encoding.GetBytes(DateTime.Now.ToString("dd/MM/yyyy HH:mm:ss.fffffff")));
                     _buildInfo.Write(Constants.NewLineUTF8.Span);
                     _buildInfo.Flush();
                     _buildInfo.Close();
@@ -286,26 +318,32 @@ namespace RnoSoft.AstroDLL
         #region Node Method: BuildInfo
 
         [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-        private static unsafe nint BuildInfoWrite(nint env, nint info)
+        private static nint BuildInfoWrite(nint env, nint info)
         {
             const int ParamCount = 1;
+            byte[]? rented = null;
 
             try
             {
-                // We only write buld information if we are in build mode. 
+                // We only write build information if we are in build mode. 
                 if (_mode != Mode.Build)
                 {
                     return 0;
                 }
 
                 Span<nint> parameterInfo = stackalloc nint[ParamCount];
-                if (!GetParameterInfo(env, info, "End", ParamCount, parameterInfo))
+                if (!GetParameterInfo(env, info, "BuildInfoWrite", ParamCount, parameterInfo))
                 {
                     return 0;
                 }
 
-                Span<byte> buf = stackalloc byte[512];
-                if (!GetParamAsUTF8(env, parameterInfo[0], "End(InfoText)", buf, out int bufUsed))
+                if (!GetLongestStringParamLength(env, "BuildInfoWrite", out int longestLen, parameterInfo[0]))
+                {
+                    return 0;
+                }
+
+                Span<byte> buf = longestLen <= 512 ? stackalloc byte[longestLen] : (rented = ArrayPool<byte>.Shared.Rent(longestLen));
+                if (!GetParamAsUTF8(env, parameterInfo[0], "BuildInfoWrite(Message)", buf, out int used))
                 {
                     return 0;
                 }
@@ -313,7 +351,7 @@ namespace RnoSoft.AstroDLL
                 lock (_s_lock)
                 {
                     // This must be thread safe.
-                    _buildInfo!.Write(buf[0..(bufUsed - 1)]);
+                    _buildInfo!.Write(buf[0..used]);
                     _buildInfo.Write(Constants.NewLineUTF8.Span);
                 }
 
@@ -325,26 +363,41 @@ namespace RnoSoft.AstroDLL
                 ThrowExceptionBackToNode(env, ex, "BuildInfoWrite");
                 return 0;
             }
+
+            finally
+            {
+                if (rented is not null)
+                {
+                    ArrayPool<byte>.Shared.Return(rented);
+                }
+            }
         }
 
         #endregion
 
-        #region Node Method: GetExternalLink and GetInternalLink
+        #region Node Method: GetExternalLink 
 
         [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
         private static nint GetExternalLink(nint env, nint info)
         {
+            const int ParamCount = 2;
+            byte[]? rented = null;
+
             try
             {
-                const int ParamCount = 2;
-
                 Span<nint> parameterInfo = stackalloc nint[ParamCount];
                 if (!GetParameterInfo(env, info, "GetExternalLink", ParamCount, parameterInfo))
                 {
                     return 0;
                 }
 
-                Span<byte> buf = stackalloc byte[512];
+                if (!GetTotalStringParamLength(env, "GetExternalLink", out int totalLen, parameterInfo[0], parameterInfo[1]))
+                {
+                    return 0;
+                }
+
+                Span<byte> buf = totalLen <= 512 ? stackalloc byte[totalLen] : (rented = ArrayPool<byte>.Shared.Rent(totalLen));
+
                 if (!GetParamAsUTF8(env, parameterInfo[0], "GetExternalLink(Name)", buf, out int bufUsed))
                 {
                     return 0;
@@ -384,22 +437,41 @@ namespace RnoSoft.AstroDLL
                 ThrowExceptionBackToNode(env, ex, "GetExternalLink");
                 return 0;
             }
+
+            finally
+            {
+                if (rented is not null)
+                {
+                    ArrayPool<byte>.Shared.Return(rented);
+                }
+            }
         }
+
+        #endregion
+
+        #region Node Method: GetInternalLink
 
         [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
         private static nint GetInternalLink(nint env, nint info)
         {
+            const int ParamCount = 2;
+            byte[]? rented = null;
+
             try
             {
-                const int ParamCount = 2;
-
                 Span<nint> parameterInfo = stackalloc nint[ParamCount];
                 if (!GetParameterInfo(env, info, "GetInternalLink", ParamCount, parameterInfo))
                 {
                     return 0;
                 }
 
-                Span<byte> buf = stackalloc byte[512];
+                if (!GetTotalStringParamLength(env, "GetInternalLink", out int totalLen, parameterInfo[0], parameterInfo[1]))
+                {
+                    return 0;
+                }
+
+                Span<byte> buf = totalLen <= 512 ? stackalloc byte[totalLen] : (rented = ArrayPool<byte>.Shared.Rent(totalLen));
+
                 if (!GetParamAsUTF8(env, parameterInfo[0], "GetInternalLink(Name)", buf, out int bufUsed))
                 {
                     return 0;
@@ -439,6 +511,213 @@ namespace RnoSoft.AstroDLL
                 ThrowExceptionBackToNode(env, ex, "GetInternalLink");
                 return 0;
             }
+
+            finally
+            {
+                if (rented is not null)
+                {
+                    ArrayPool<byte>.Shared.Return(rented);
+                }
+            }
+        }
+
+        #endregion
+
+        #region Method Parameters
+
+        private static bool GetParameterInfo(nint env, nint info, string name, int paramCount, Span<nint> paramInfo)
+        {
+            string message;
+            napi_status status;
+            nuint pc = (nuint)paramCount;
+
+            unsafe
+            {
+                fixed (nint* p = paramInfo)
+                {
+                    status = NApi.GetCallbackInfo(env, info, &pc, p, null, null);
+                }
+            }
+
+            if (status != napi_status.napi_ok)
+            {
+                message = $"Unexpected napi-status getting the parameter information for the '{name}' method: {status}.";
+                ThrowErrorBackToNode(env, message);
+                return false;
+            }
+
+            if ((int)pc != paramCount)
+            {
+                message = $"The '{name}' method expects {paramCount} parameters.";
+                ThrowErrorBackToNode(env, message);
+                return false;
+            }
+
+            return true;
+        }
+
+        private static bool GetLongestStringParamLength(nint env, string name, out int longestParamLength, params ReadOnlySpan<nint> stringParameters)
+        {
+            nuint pl;
+            nuint lpl = 0;
+            napi_status status;
+
+            for (int i = 0, l = stringParameters.Length; i < l;  i++)
+            {
+                unsafe
+                {
+                    status = NApi.GetValueStringUtf8(env, stringParameters[i], null, 0, out pl);
+                }
+                if (status != napi_status.napi_ok)
+                {
+                    string message = $"Unexpected napi-status getting the longest string parameter length: name = {name}; index = '{i}'; status = {status}.";
+                    ThrowErrorBackToNode(env, message);
+                    longestParamLength = 0;
+                    return false;
+                }
+
+                if (pl > lpl)
+                {
+                    lpl = pl;
+                }
+            }
+
+            // need to allow for binary zero at end of string.
+            longestParamLength = (int)lpl + 1;
+            return true;
+        }
+
+        private static bool GetTotalStringParamLength(nint env, string name, out int longestParamLength, params ReadOnlySpan<nint> stringParameters)
+        {
+            nuint pl;
+            nuint lpl = 0;
+            napi_status status;
+
+            for (int i = 0, l = stringParameters.Length; i < l; i++)
+            {
+                unsafe
+                {
+                    status = NApi.GetValueStringUtf8(env, stringParameters[i], null, 0, out pl);
+                }
+                if (status != napi_status.napi_ok)
+                {
+                    string message = $"Unexpected napi-status getting the total string parameter length: name = {name}; index = '{i}'; status = {status}.";
+                    ThrowErrorBackToNode(env, message);
+                    longestParamLength = 0;
+                    return false;
+                }
+
+                lpl += pl;
+            }
+
+            // need to allow for binary zero at end of string.
+            longestParamLength = (int)lpl + 1;
+            return true;
+        }
+
+        // -----------------------------------------------------------------------
+
+        private static bool GetParamAsUTF8(nint env, nint argv, string param, Span<byte> buffer, out int bufferUsed)
+        {
+            nuint pl;
+            int bufferLen = buffer.Length;
+            int stringLen;
+            napi_status status;
+            string message;
+
+            bufferUsed = 0;
+
+            // We need to get the length of the parameter's value. The first NApi call returns the
+            // value's length without the trailing zero. When we retrieve the actual value there is
+            // always a trailing zero. If buffer cannot contain the value and a trailing zero, the
+            // value is truncated and no error is returned. Before we get the value we must check
+            // there is enough room in the buffer.
+
+            unsafe
+            {
+                status = NApi.GetValueStringUtf8(env, argv, null, 0, out pl);
+            }
+            if (status != napi_status.napi_ok)
+            {
+                message = $"Unexpected napi-status getting the length of the parameter '{param}': {status}.";
+                ThrowErrorBackToNode(env, message);
+                return false;
+            }
+            stringLen = (int)pl;
+            if (stringLen >= buffer.Length)
+            {
+                message = $"The maximum length of the '{param}' parameter in UTF8 is {(bufferLen - 1)}.";
+                ThrowErrorBackToNode(env, message);
+                return false;
+            }
+
+            unsafe
+            {
+                fixed (byte* p = buffer)
+                {
+                    status = NApi.GetValueStringUtf8(env, argv, p, (nuint)bufferLen, out pl);
+                }
+            }
+
+            if (status != napi_status.napi_ok)
+            {
+                message = $"Unexpected napi-status getting the value of the parameter '{param}': {status}.";
+                ThrowErrorBackToNode(env, message);
+                return false;
+            }
+
+            // The returned UTF8 must not contain the trailing zero.
+            bufferUsed = stringLen;
+            return true;
+        }
+
+        private static bool GetParamAsString(nint env, nint argv, string name, Span<byte> buffer, out string value)
+        {
+            if (!GetParamAsUTF8(env, argv, name, buffer, out int bufferUsed))
+            {
+                value = "";
+                return false;
+            }
+
+            value = Constants.UTF8Encoding.GetString(buffer[0..bufferUsed]);
+            return true;
+        }
+
+        // -----------------------------------------------------------------------
+
+        private static bool SetReturnUTF8(nint env, ReadOnlySpan<byte> returnValue, out nint result)
+        {
+            napi_status status;
+
+            unsafe
+            {
+                fixed (byte* p = returnValue)
+                {
+                    status = NApi.CreateStringUtf8(env, p, (nuint)returnValue.Length, out result);
+                }
+            }
+
+            if (status != napi_status.napi_ok)
+            {
+                ThrowErrorBackToNode(env, $"Unexpected napi-status the return value to a UTF8 string: {status}.");
+                return false;
+            }
+            return true;
+        }
+
+        // -----------------------------------------------------------------------
+        private static readonly SearchValues<byte> _s_ControlCharacters = SearchValues.Create(
+                        "\u0000\u0001\u0002\u0003\u0004\u0005\u0006\u0007\u0008\u0009\u000A\u000B\u000C\u000D\u000E\u000F\u0010\u0011\u0012\u0013\u0014\u0015\u0016\u0017\u0018\u0019\u001A\u001B\u001C\u001D\u001E\u001F"u8);
+
+        private static ReadOnlySpan<byte> CheckForControlCharsAndTrim(ReadOnlySpan<byte> buff)
+        {
+            // Returns a zero length span if buff contains control characters or the value is all spaces.
+            int ind = MemoryExtensions.IndexOfAny(buff, _s_ControlCharacters);
+            if (ind >= 0)
+            {
+                return default;
+            }
+            return MemoryExtensions.Trim(buff, (byte)' ');
         }
 
         #endregion
@@ -594,146 +873,6 @@ namespace RnoSoft.AstroDLL
                     ArrayPool<byte>.Shared.Return(rented);
                 }
             }
-        }
-
-        #endregion
-
-        #region Method Parameters
-
-        private static bool GetParameterInfo(nint env, nint info, string name, int paramCount, Span<nint> paramInfo)
-        {
-            string message;
-            napi_status status;
-            nuint pc = (nuint)paramCount;
-
-            unsafe
-            {
-                fixed (nint* p = paramInfo)
-                {
-                    status = NApi.GetCallbackInfo(env, info, &pc, p, null, null);
-                }
-            }
-
-            if (status != napi_status.napi_ok)
-            {
-                message = $"Unexpected napi-status getting the parameter information for the '{name}' method: {status}.";
-                ThrowErrorBackToNode(env, message);
-                return false;
-            }
-
-            if ((int)pc != paramCount)
-            {
-                message = $"The '{name}' method expects {paramCount} parameters.";
-                ThrowErrorBackToNode(env, message);
-                return false;
-            }
-
-            return true;
-        }
-
-        // -----------------------------------------------------------------------
-
-        private static bool GetParamAsUTF8(nint env, nint argv, string param, Span<byte> buffer, out int bufferUsed)
-        {
-            nuint used;
-            int bufferLen = buffer.Length;
-            int stringLen;
-            napi_status status;
-            string message;
-
-            bufferUsed = 0;
-
-            // We need to get the length of the parameter's value. The first NApi call returns the
-            // value's length without the trailing zero. When we retrieve the actual value there is
-            // always a trailing zero. If buffer cannot contain the value and a trailing zero, the
-            // value is truncated and no error is returned. Before we get the value we must check
-            // there is enough room in the buffer.
-
-            unsafe
-            {
-                status = NApi.GetValueStringUtf8(env, argv, null, 0, out used);
-            }
-            if (status != napi_status.napi_ok)
-            {
-                message = $"Unexpected napi-status getting the length of the parameter '{param}': {status}.";
-                ThrowErrorBackToNode(env, message);
-                return false;
-            }
-            stringLen = (int)used;
-            if (stringLen >= buffer.Length)
-            {
-                message = $"The maximum length of the '{param}' parameter in UTF8 is {(bufferLen - 1)}.";
-                ThrowErrorBackToNode(env, message);
-                return false;
-            }
-
-            unsafe
-            {
-                fixed (byte* p = buffer)
-                {
-                    status = NApi.GetValueStringUtf8(env, argv, p, (nuint)bufferLen, out used);
-                }
-            }
-
-            if (status != napi_status.napi_ok)
-            {
-                message = $"Unexpected napi-status getting the value of the parameter '{param}': {status}.";
-                ThrowErrorBackToNode(env, message);
-                return false;
-            }
-
-            // The returned UTF8 must not contain the trailing zero.
-            bufferUsed = stringLen;
-            return true;
-        }
-
-        private static bool GetParamAsString(nint env, nint argv, string name, Span<byte> buffer, out string value)
-        {
-            if (!GetParamAsUTF8(env, argv, name, buffer, out int bufferUsed))
-            {
-                value = "";
-                return false;
-            }
-
-            value = Constants.UTF8Encoding.GetString(buffer[0..bufferUsed]);
-            return true;
-        }
-
-        // -----------------------------------------------------------------------
-
-        private static bool SetReturnUTF8(nint env, ReadOnlySpan<byte> returnValue, out nint result)
-        {
-            napi_status status;
-
-            unsafe
-            {
-                fixed (byte* p = returnValue)
-                {
-                    status = NApi.CreateStringUtf8(env, p, (nuint)returnValue.Length, out result);
-                }
-            }
-
-            if (status != napi_status.napi_ok)
-            {
-                ThrowErrorBackToNode(env, $"Unexpected napi-status the return value to a UTF8 string: {status}.");
-                return false;
-            }
-            return true;
-        }
-
-        // -----------------------------------------------------------------------
-        private static readonly SearchValues<byte> _s_ControlCharacters = SearchValues.Create(
-                        "\u0000\u0001\u0002\u0003\u0004\u0005\u0006\u0007\u0008\u0009\u000A\u000B\u000C\u000D\u000E\u000F\u0010\u0011\u0012\u0013\u0014\u0015\u0016\u0017\u0018\u0019\u001A\u001B\u001C\u001D\u001E\u001F"u8);
-
-        private static ReadOnlySpan<byte> CheckForControlCharsAndTrim(ReadOnlySpan<byte> buff)
-        {
-            // Returns a zero length span if buff contains control characters or the value is all spaces.
-            int ind = MemoryExtensions.IndexOfAny(buff, _s_ControlCharacters);
-            if (ind >= 0)
-            {
-                return default;
-            }
-            return MemoryExtensions.Trim(buff, (byte)' ');
         }
 
         #endregion
