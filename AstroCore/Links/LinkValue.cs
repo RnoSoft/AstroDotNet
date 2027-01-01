@@ -15,16 +15,16 @@ namespace RnoSoft.AstroCore.Links
             _length = 0;
         }
 
-        public LinkValue(int offset, int length)
+        internal LinkValue(int offset, int length)
         {
             _offset = offset;
             _length = length;
         }
 
-        public int Offset { get { return _offset; } }
-        public int Length { get { return _length; } }
+        internal int Offset { get { return _offset; } }
+        internal int Length { get { return _length; } }
 
-        public ReadOnlySpan<byte> GetLinkValue(ReadOnlyMemory<byte> buffer)
+        internal ReadOnlySpan<byte> GetLinkValue(ReadOnlyMemory<byte> buffer)
         {
             return buffer.Span.Slice(_offset, _length);
         }

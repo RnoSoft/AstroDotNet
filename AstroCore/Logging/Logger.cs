@@ -43,6 +43,8 @@ namespace RnoSoft.AstroCore.Logging
         // errors. It is impossible to have a dispose method on the node methods class. Calls to the
         // 'End' node method are done from astro code, there is no guarantee it will be called. If 
         // not called, there is no cleardown.
+        //
+        // All methods in this class must be thread safe. 
         // --------------------------------------------------------------------------------------------
 
         private readonly static Lock _lock = new();

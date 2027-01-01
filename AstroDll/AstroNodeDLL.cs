@@ -11,7 +11,6 @@ using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text;
-using System.Xml.Linq;
 using static Microsoft.JavaScript.NodeApi.Runtime.JSRuntime;
 
 namespace RnoSoft.AstroDLL
@@ -20,92 +19,126 @@ namespace RnoSoft.AstroDLL
 
     public static partial class AstroDLL
     {
-        // -------------------------------------------------------------------------------------------
-        // All .net methods that can be called from node are (and must be) in this class. They are
-        // called node methods. The two most important methods are start and end:
+        // ===========================================================================================
+        // December 2026 Version.
         //
-        // Start    Called whenever an Astro build or server starts. It's an Astro integration method.
-        //          The call is setup in the 'astro.config.mjs' file. A call to this method is made
-        //          whenever Astro starts. The call is only made once.
+        // When converting my 'retired not out' website to Astro, I hit problems with TypeScript and
+        // Node.js. Problems understanding how it all worked. I couldn't work out how to do
+        // things in Node that are easy in .Net. Loading collections is single-threaded, one after
+        // the other. Node.js and Asto seem to be single-threaded. I have a six-CPU development box;
+        // each CPU can run two threads. It should be possible to load collections in parallel, easy
+        // with .Net. Debugging Node code is difficult. Thanks to Visual Studio, debugging .Net code
+        // is fairly easy. I also started to be concerned about Nodes efficiency. 
         //
-        //      Once start has been successully called, the following methods can be called from
-        //      components and layouts during the development of a website or during it's build. 
+        // I thought it would be nice to be able to drop into .Net code. Researching calling .Net code
+        // from Node led me to this blog post:
+        // 
+        //     https://devblogs.microsoft.com/dotnet/writing-nodejs-addons-with-dotnet-native-aot/
+        // 
+        // A big problem is the overhead of calling .Net methods from Node. All parameters need to be
+        // passed between the two environments. This is an overhead. Strings in Node are held in
+        // UTF16. Strings in .Net are also held in UTF16. To pass a string Node converts it to UTF8
+        // and .Net converts it back to UTF16.
         //
-        //      BuildInfoWrite      Writes data to the build information file.
-        //      GetExternalLink     Gets and logs (to build info) the use of an external link.
-        //      GetInternalLink     Gets and logs (to build info) the use of an internal link.
+        // Thinking it trough, I realised that I might not need to convert strings back to UTF16 in
+        // .Net, I could work with the UTF8 version. More importantly, I could use 512 bytes of the
+        // stack for the UTF8 values. Saving memory allocations.
+        // 
+        // Thanks to the IAlternateEqualityComparer<ReadOnlySpan<byte> interface I could use UTF8 
+        // strings in a dictionary. For the links dictionary, I would usually use a string key (the
+        // name) and a string value (the location). Using the interface I was able to create a links
+        // dictionary using just UTF8 byte arrays and spans. The file containing the links is in
+        // UTF8. I read the entire file contents into a byte array (the only memory allocation), the
+        // dictionary keys and values referenced locations in the array. Very, very few memory
+        // allocations were used when creating the links dictionary. The dictionary code is in the
+        // Links subdirectory of the AstroDoNet project.
         //
-        //      These methods are created in the the 'astro.config.mjs' file. They are exported for
-        //      use by the website's components and layouts.
+        // In node, number are held as floating point numbers. 99.9% of the numbers in my website
+        // are integers. Seems to be a tad inefficient to hold integers as floating points. Having
+        // to convert them to integer before use, and may be back again.
+        //
+        // The .Net code can be compiled ahead of time (AOT) saving the need to compile a method
+        // the first time it is executed. The equivalent code in Node needs to be compiled. From
+        // TypeScript to Java Script to Assembly Code.
+        //
+        // I reached the conclusion, that with care .Net code could be more efficient. Even with the
+        // overhead.
+        //
+        // There is a problem with memory overhead. This version of the Node DLL weighs in at 3.55MB.
+        // Clearly, there will be an additional memory overhead when the code runs, managed memory,
+        // etc. Given the power of machines these days, this is not a problem. Especially for my
+        // development PC. My development machine has six-cpus that are easy to use in .Net. And
+        // difficult to use in Node.
+        //
+        // Eventually I decided give it a try. This version, December 2026, has the following node
+        // methods:
+        //
+        // Init             Called by node when it first loads the .Net DLL. The main aim of this
+        //                  method is to tell Node what .net methods are available.
+        //
+        // Start            Called whenever an Astro build or server starts. It's an Astro integration
+        //                  method. The call is setup in the 'astro.config.mjs' file. A call to this
+        //                  method is made whenever Astro starts. The call is only made once.
         //                      
-        //  End     Called whenever an Astro build or server ends. It's an Astro integration method.
-        //          The call is setup in the 'astro.config.mjs' file. A call to this method is made
-        //          whenever Astro terminates. The call is only made once.
+        // End              Called whenever an Astro build or server ends. It's an Astro integration
+        //                  method. The call is setup in the 'astro.config.mjs' file. A call to this
+        //                  method is made whenever Astro terminates. The call is only made once. It
+        //                  is effectivly a dispose method. There is no guarantee the call will occur.
         //
-        //      Once end has been called node methods are no longer available until start is
-        //      called again. 
-        //  
-        // Apart from a few exceptions, such as unexpected error handing, code must be as efficient as
-        // possible. Except start and end all methods must be threadsafe. Memory allocations must be
-        // kept to a minimum.
+        // BuildInfoWrite   Writes data to the build info file. 
         //
-        // There is only one thread lock, all methods use it. Node is single threaded so we do not
-        // have individual method thread locks. It is highly unlikely that node will call more than
-        // one node method at a time. Keep code within a lock to a minimum.
+        // GetExternalLink  Gets the location of an external link and logs its use to the build info
+        //                  file. 
+        //
+        // GetInternalLink  Gets the location of an internal link and logs its use to the build info
+        //                  file. 
+        //
         // -------------------------------------------------------------------------------------------
-        // String Parameters:
+        // Unhandled Exceptions
         //
-        // Node and .Net internally store strings as UTF16. When a string is passed from Node to .Net
-        // it is converted to UTF8 for transmission. If .Net needs an actual string, the UTF8 value
-        // needs to be converted back to UTF16, to a string variable. An overhead. The conversion has
-        // to happen on Node. It does not need to happen in .Net.
+        // These are caught and logged in the node methods.
         //
-        // With clever programming we can use the string as UTF8, even if it needs to be a dictionary
-        // key (see the Links class is AstroCore). This is the approach taken with this code.
-        // 
-        // Most of the time, the UTF8 strings passed to a method can be stored on the stack. When a 
-        // method is called, 512 bytes of stack is available for this. All string parameters must fit 
-        // into this stack allocated array.
+        // The .Net code logs exception details to a file before throwing an error back to Node with
+        // a simple error message. This approach allows more detailed exception logging. In the
+        // future I might use queues to process data. An example of this is writing to the build
+        // information file. In this version, the write is done in the node method. In the future the
+        // writes could be queued for writing after the node method has returned. Some form of
+        // logging is needed here because there is no way to pass an exception back to Node.
         //
-        // For transmission a binary zero is added to the end of a UTF8 string, this is ignored.
+        // The 'Logger' class in the 'AstroCore' project is used for logging errors.
         // -------------------------------------------------------------------------------------------
-        // Number Parameters:
-        // 
-        // Node stores all numbers as floating point. Most numbers in an Astro website are integers
-        // (Int32). When a number is passed to a node method, it is immediatly converted to its
-        // actual .Net type. It's inefficient to convert from floating point to integer every time
-        // we use the number.
+        // Thread Safty
+        //
+        // All node method code needs to be thread safe. Code within locks needs to be kept to a
+        // minimum. At this time, I'm not sure if Node can call node methods from multiple threads at
+        // the same time. In the Astro config file there is a paramater to allow multiple threads to
+        // to build the web pages. The documentation advises against this. This is something to be 
+        // researched. 
         // -------------------------------------------------------------------------------------------
         // Microsoft.JavaScript.NodeApi:
         //
         // This package contains all of the code needed to get and set properties and initialise the
         // DLL. The file 'NApi.cs' contains method definitions for the various Node API methods. All
-        // methods return a napi-status enumerator value. If the value is napi-ok we assume the call
-        // was successful otherwise we assume the call failed. If a call failed an error is logged,
-        // including the napi-status value and we throw simpler error back to Node. More error data
+        // of there methods return a napi-status enumerator value. If the value is napi-ok we assume
+        // the call was successful otherwise we assume the call failed. If a call failed we throw
+        // simpler error back to Node. At present nothing is written to the error log. More error data
         // might be available, for now we just ignore it.
         //
         // Node Api methods are only used in this class, to make it easier to make changes. Especially
         // if we need to report more of the NApi error info. At present (December 2026) there is no
-        // .Net 11 version.
+        // .Net 11 version of this API.
         //
         // The Node Api documentation is here: https://nodejs.org/api/n-api.html.
         //
-        // These methods require pointers to varuabkles, which means unsafe code. In future releases
-        // of .Net (12) unsafe will change. For this reason keep unsafe regions to an absolute minimum.
+        // These methods require pointers to varuables, which means unsafe code. In future releases
+        // of .Net (12 onwards) unsafe will change. For this reason unsafe regions have been kept to an
+        // absolute minimum.
         //
         // https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/proposals/unsafe-evolution
-        // -------------------------------------------------------------------------------------------
-        // Unhandled Exceptions:
         //
-        // These are logged to a file before the method returns. This approach allows detailed error
-        // info to be logged from .Net and a smaller message passed back to Node.
-        //
-        // In the future, processing a method call might continue after the export method returns. In
-        // this case, it's impossible to return the error details to node. See notes for the BuildInfo
-        // class.
-        //
-        // The 'Logger' class in the 'AstroCore' project is used for logging errors.
+        // Care needs to be taken with strings. A binary zero needs to be added fo transmission. The
+        // binary zero is not used by .Net and should be ignored. If a string contains a binery zero
+        // within it, it will be truncated.
         // -------------------------------------------------------------------------------------------
         // The code in this solution has not been fully tested yet.
         // -------------------------------------------------------------------------------------------
@@ -117,6 +150,125 @@ namespace RnoSoft.AstroDLL
         private static string _site = "";
         private static Links _linksExternal = Links.NullLinksExternal;
         private static Links _linksInternal = Links.NullLinksInternal;
+
+        #region Node Method Initialisation
+
+        [UnmanagedCallersOnly(EntryPoint = "napi_register_module_v1", CallConvs = [typeof(CallConvCdecl)])]
+        public static nint Init(nint env, nint exports)
+        {
+            // --------------------------------------------------------------------------------------
+            // This method is only called once, when node loads the .Net DLL. It's main use is to
+            // tell node what methods are available. Just the method, not the parameters.
+            //
+            // The code does not need to be threadsafe, it is only called once. It must not access
+            // class variables, these are initialised by the start method.
+            //
+            // When this method is called the error logger is not be available. This should not be a
+            // problem, the code is simple and should not throw exceptions. Simple errors can also be
+            // thrown back to Node.
+            // --------------------------------------------------------------------------------------
+
+            try
+            {
+                napi_status status;
+                ReadOnlySpan<byte> name;
+
+                NativeLibrary.SetDllImportResolver(Assembly.GetExecutingAssembly(), ResolveDLLImport);
+
+                name = "start"u8;
+                unsafe
+                {
+                    status = RegisterFunction(env, exports, name, &Start);
+                }
+                if (status != napi_status.napi_ok)
+                {
+                    goto RegisterFunctionFailed;
+                }
+
+                name = "end"u8;
+                unsafe
+                {
+                    status = RegisterFunction(env, exports, name, &End);
+                }
+                if (status != napi_status.napi_ok)
+                {
+                    goto RegisterFunctionFailed;
+                }
+
+                name = "getExternalLink"u8;
+                unsafe
+                {
+                    status = RegisterFunction(env, exports, name, &GetExternalLink);
+                }
+                if (status != napi_status.napi_ok)
+                {
+                    goto RegisterFunctionFailed;
+                }
+
+                name = "getInternalLink"u8;
+                unsafe
+                {
+                    status = RegisterFunction(env, exports, name, &GetInternalLink);
+                }
+                if (status != napi_status.napi_ok)
+                {
+                    goto RegisterFunctionFailed;
+                }
+
+                name = "buildInfoWrite"u8;
+                unsafe
+                {
+                    status = RegisterFunction(env, exports, name, &BuildInfoWrite);
+                }
+                if (status != napi_status.napi_ok)
+                {
+                    goto RegisterFunctionFailed;
+                }
+
+                return exports;
+
+            RegisterFunctionFailed:
+                string message = $"AstroDll initialisation failed registering the function '{Constants.UTF8Encoding.GetString(name)}', napi_status: {status}.";
+                ThrowErrorBackToNode(env, message);
+                return exports;
+            }
+
+            catch (Exception exc)
+            {
+                string message = $"AstroDll initialisation failed with an unexpected error.{Environment.NewLine}{exc.Message}";
+                ThrowErrorBackToNode(env, message);
+                return exports;
+            }
+        }
+
+        private static napi_status RegisterFunction(nint env, nint exports, ReadOnlySpan<byte> name, delegate* unmanaged[Cdecl]<nint, nint, nint> callback)
+        {
+            napi_status status;
+
+            unsafe
+            {
+                fixed (byte* pName = name)
+                {
+                    status = NApi.CreateFunction(env, pName, (nuint)name.Length, callback, 0, out nint fn);
+                    if (status == napi_status.napi_ok)
+                    {
+                        NApi.SetNamedProperty(env, exports, pName, fn);
+                    }
+                    return status;
+                }
+            }
+        }
+
+        private static nint ResolveDLLImport(string libraryName, Assembly assembly, DllImportSearchPath? searchPath)
+        {
+            if (libraryName is not "node")
+            {
+                throw new Exception("AstroDll.ResolveDLLImport(...): the 'libraryName' parameter is not 'node'.");
+            }
+            return NativeLibrary.GetMainProgramHandle();
+        }
+
+        #endregion
 
         #region Node Method: Start
 
@@ -686,105 +838,6 @@ namespace RnoSoft.AstroDLL
 
         #endregion
 
-        #region Node Method Initialisation
-
-        [UnmanagedCallersOnly(EntryPoint = "napi_register_module_v1", CallConvs = [typeof(CallConvCdecl)])]
-        public static unsafe nint Init(nint env, nint exports)
-        {
-            // ---------------------------------------------------------------------------------------
-            // This method is only called once, when node loads the .Net DLL. It's main use is to
-            // tell node what methods are available.
-            //
-            // The code must be threadsafe. It must not access class variables, these are initialised
-            // by the start method.
-            //
-            // When this method is called the error logger is not be available.
-            // --------------------------------------------------------------------------------------
-
-            try
-            {
-                napi_status status;
-                ReadOnlySpan<byte> name;
-
-                NativeLibrary.SetDllImportResolver(Assembly.GetExecutingAssembly(), ResolveDLLImport);
-
-                name = "start"u8;
-                status = RegisterFunction(env, exports, name, &Start);
-                if (status != napi_status.napi_ok)
-                {
-                    goto RegisterFunctionFailed;
-                }
-
-                name = "end"u8;
-                status = RegisterFunction(env, exports, name, &End);
-                if (status != napi_status.napi_ok)
-                {
-                    goto RegisterFunctionFailed;
-                }
-
-                name = "getExternalLink"u8;
-                status = RegisterFunction(env, exports, name, &GetExternalLink);
-                if (status != napi_status.napi_ok)
-                {
-                    goto RegisterFunctionFailed;
-                }
-
-                name = "getInternalLink"u8;
-                status = RegisterFunction(env, exports, name, &GetInternalLink);
-                if (status != napi_status.napi_ok)
-                {
-                    goto RegisterFunctionFailed;
-                }
-
-                name = "buildInfoWrite"u8;
-                status = RegisterFunction(env, exports, name, &BuildInfoWrite);
-                if (status != napi_status.napi_ok)
-                {
-                    goto RegisterFunctionFailed;
-                }
-
-                return exports;
-
-            RegisterFunctionFailed:
-                string message = $"AstroDll initialisation failed registering the function '{Constants.UTF8Encoding.GetString(name)}', napi_status: {status}.";
-                ThrowErrorBackToNode(env, message);
-                return exports;
-            }
-
-            catch (Exception exc)
-            {
-                string message = $"AstroDll initialisation failed with an unexpected error.{Environment.NewLine}{exc.Message}";
-                ThrowErrorBackToNode(env, message);
-                return exports;
-            }
-        }
-
-        private static unsafe napi_status RegisterFunction(nint env, nint exports, ReadOnlySpan<byte> name, delegate* unmanaged[Cdecl]<nint, nint, nint> callback)
-        {
-            napi_status status;
-
-            fixed (byte* pName = name)
-            {
-                status = NApi.CreateFunction(env, pName, (nuint)name.Length, callback, 0, out nint fn);
-                if (status == napi_status.napi_ok)
-                {
-                    NApi.SetNamedProperty(env, exports, pName, fn);
-                }
-                return status;
-            }
-        }
-
-        private static nint ResolveDLLImport(string libraryName, Assembly assembly, DllImportSearchPath? searchPath)
-        {
-            if (libraryName is not "node")
-            {
-                throw new Exception("AstroDll.ResolveDLLImport(...): the 'libraryName' parameter is not 'node'.");
-            }
-            return NativeLibrary.GetMainProgramHandle();
-        }
-
-        #endregion
-
         #region Error Handling
 
         // ----------------------------------------------------------------------------------------
@@ -793,10 +846,9 @@ namespace RnoSoft.AstroDLL
         // used because we do not know how many stack allocations were done in calling methods.
         // Other methods in this class can do a lot of stack allocating.
         //
-        // These methods are private for use by the exported methods of this class. Unexpected 
-        // errors in library code (such as 'AstroCore') should propogate to the relevant exported
-        // method. Unless an exception is caught and re-thrown. I need to be able to change the
-        // implementation of these methods.
+        // These methods are private for use by the node methods of this class. Unexpected errors
+        // in library code (such as 'AstroCore') should propogate to the relevant node method.
+        // Unless an exception is caught and re-thrown. 
         // ----------------------------------------------------------------------------------------
 
         private static void ThrowExceptionBackToNode(nint env, Exception exception, string method)

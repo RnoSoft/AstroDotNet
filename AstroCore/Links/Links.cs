@@ -54,13 +54,13 @@ namespace RnoSoft.AstroCore.Links
                 case LoadLinkResult.LinkExternalFileDoesNotExist:
                     return "The external link file does not exist, its path is 'links/external.txt' within the website database directory";
                 case LoadLinkResult.LinkExternalFileTooLong:
-                    return "The external link file length must not have a length greater than 100,000 bytes.";
+                    return "The external link file must not have a length greater than 100,000 bytes.";
                 case LoadLinkResult.LinkInternalSiteInvalid:
-                    return "The site must start with 'http://' or 'https://' for internal links";
+                    return "The site must not start with 'http://' or 'https://' for internal links";
                 case LoadLinkResult.LinkInternalFileDoesNotExist:
                     return "The internal link file does not exist, its path is 'links/internal.txt' within the website database directory";
                 case LoadLinkResult.LinkInternalFileTooLong:
-                    return "The internal link file length must not have a length greater than 100,000 bytes.";
+                    return "The internal link file must not have a length greater than 100,000 bytes.";
                 case LoadLinkResult.LinkDefinitionInvalid:
                     return "Link definitions are one per line; the name is separated from the link by a semicolon; both values must contain at least one non-space character.";
                 default:
@@ -88,7 +88,7 @@ namespace RnoSoft.AstroCore.Links
                         {
                             return LoadLinkResult.LinkExternalFileDoesNotExist;
                         }
-                        fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 0, FileOptions.SequentialScan & FileOptions.Asynchronous);
+                        fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 0, FileOptions.SequentialScan);
                         if (fs.Length > 100000)
                         {
                             return LoadLinkResult.LinkExternalFileTooLong;
@@ -102,7 +102,7 @@ namespace RnoSoft.AstroCore.Links
                         {
                             return LoadLinkResult.LinkInternalFileDoesNotExist;
                         }
-                        fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 0, FileOptions.SequentialScan & FileOptions.Asynchronous);
+                        fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 0, FileOptions.SequentialScan);
                         if (fs.Length > 100000)
                         {
                             return LoadLinkResult.LinkInternalFileTooLong;
@@ -121,6 +121,9 @@ namespace RnoSoft.AstroCore.Links
                 fs = null;
                 ReadOnlyMemory<byte> data = fd;
                 Dictionary<LinkKey, LinkValue> dict = new(128, new LinkComparer(data));
+
+                // The code to add links to the database needs some validation. At present it is
+                // very basic.
 
                 int c = 0;
                 int bo = 0;
@@ -266,5 +269,6 @@ namespace RnoSoft.AstroCore.Links
         }
 
         #endregion
+
     }
 }

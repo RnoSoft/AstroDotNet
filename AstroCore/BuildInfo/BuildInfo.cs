@@ -12,16 +12,16 @@ namespace RnoSoft.AstroCore.BuildInfo
         //
         // This code needs to be efficient, a lot of messages could be written to it.
         //
-        // The 'Setup' method must be called in the start node method to create and open the build
+        // The 'Setup' method must be called in the 'start' node method to create and open the build
         // info file. The code in this method does not know if we are running in server or build mode,
         // it assumes we are. It's up to the calling code to only call methods on this class if we 
-        // are running in build mode. When the file is opened, a 'build'start' info message is written
+        // are running in build mode. When the file is opened, a 'build.start' info message is written
         // to it.
         //
-        // The 'Dispose' method must be called in the end node method to close the build info file.
+        // The 'Dispose' method must be called in the 'end' node method to close the build info file.
         // Before the file is closed a 'build.end' info message is written to it. If this message does
         // not exist at the end of the file, 'Dispose' was not called (probably because the end node
-        // method was not called) or it failed.
+        // method was not called) or it failed. The file is unusable.
         //
         // Unlike the logger class, writes to the file are not fully flushed until 'Dispose' is called.
         //
@@ -35,6 +35,8 @@ namespace RnoSoft.AstroCore.BuildInfo
         // It is impossible to have a dispose method on the node methods class. Calls to the 'End' node
         // method are done from astro code, there is no guarantee it will be called. If not called,
         // there is no cleardown.
+        //
+        // All methods in this class must be thread safe. 
         // --------------------------------------------------------------------------------------------
 
         private readonly static Lock _lock = new();
@@ -50,7 +52,7 @@ namespace RnoSoft.AstroCore.BuildInfo
                 {
                     if (_writer is not null)
                     {
-                        return "The build info file cannot be opening, it been opened.";
+                        return "The build info file is already open.";
                     }
 
                     string d = Path.Join(websiteDatabaseDirectory, "BuildInfo", site);
@@ -66,7 +68,7 @@ namespace RnoSoft.AstroCore.BuildInfo
 
             catch (Exception exc)
             {
-                return $"Unexpected error creating the build info file: website database directory = '{websiteDatabaseDirectory}'; site = '{site}'.{Environment.NewLine}{exc.Message}";
+                return $"Unexpected error opening the build info file: website database directory = '{websiteDatabaseDirectory}'; site = '{site}'.{Environment.NewLine}{exc.Message}";
             }
 
 

@@ -14,18 +14,19 @@ namespace RnoSoft.AstroCore.Links
 
         private readonly ReadOnlyMemory<byte> _data;
 
-        public LinkComparer()
+        internal LinkComparer()
         {
             _data = default;
         }
 
-        public LinkComparer(ReadOnlyMemory<byte> data)
+        internal LinkComparer(ReadOnlyMemory<byte> data)
         {
             _data = data;
         }
 
         private static int GetHash(ReadOnlySpan<byte> buffer)
         {
+            // This needs more research.
             int h = 17;
             for (int i = 0, l = buffer.Length; i < l; i++)
             {
